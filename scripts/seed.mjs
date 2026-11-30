@@ -52,7 +52,7 @@ async function ensure(table, nameField, rows) {
 
 console.log("Roles");
 const roles = await ensure("Role", "RoleName", [
-	{ RoleName: "Quality Representative", RoleDesc: "Raises NCRs and records the initial inspection." },
+	{ RoleName: "Quality", RoleDesc: "Raises NCRs and records the initial inspection." },
 	{ RoleName: "Engineer", RoleDesc: "Decides the disposition and any drawing updates." },
 	{ RoleName: "Operations Manager", RoleDesc: "Reviews the effect on production." },
 	{ RoleName: "Purchasing Agent", RoleDesc: "Handles supplier contact, returns and corrective actions." },
@@ -89,7 +89,7 @@ await ensure("Supplier", "SupplierName", [
 ]);
 
 console.log("Inspectors (sample people, replace with real ones)");
-const quality = roles.find((r) => r.fields.RoleName === "Quality Representative");
+const quality = roles.find((r) => r.fields.RoleName === "Quality");
 const people = [
 	{ PersonFirstName: "Jordan", PersonMiddleName: "", PersonLastName: "Smith", PersonEmail: "jordan.smith@example.com", PersonPhone: "555-0101" },
 	{ PersonFirstName: "Priya", PersonMiddleName: "R.", PersonLastName: "Nair", PersonEmail: "priya.nair@example.com", PersonPhone: "555-0102" },
@@ -107,7 +107,7 @@ for (const person of people) {
 	const linked = existingLinks.some((l) => Number(l.fields.PersonId) === Number(rec.id) && Number(l.fields.RoleId) === Number(quality.id));
 	if (!linked) {
 		await api("POST", "RolePerson", { fields: { RoleId: quality.id, PersonId: rec.id } });
-		console.log(`  + RolePerson: ${person.PersonFirstName} -> Quality Representative`);
+		console.log(`  + RolePerson: ${person.PersonFirstName} -> Quality`);
 	}
 }
 console.log("Done.");
