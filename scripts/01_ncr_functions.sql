@@ -16,7 +16,7 @@
 -- ---------------------------------------------------------------------
 insert into public.role (role_name, role_desc) values
   ('Pending', 'New user. View only.'),
-  ('Quality Representative', 'Raises and signs off NCRs.')
+  ('Quality', 'Raises and signs off NCRs.')
 on conflict (role_name) do nothing;
 
 insert into public.ncr_status (ncr_status_label) values
@@ -216,9 +216,9 @@ begin
   end if;
 
   select role_id into v_role from role
-  where lower(btrim(role_name)) = 'quality representative' limit 1;
+  where lower(btrim(role_name)) = 'quality' limit 1;
   if v_role is null then
-    perform private.ncr_fail('The role "Quality Representative" is missing from the database.');
+    perform private.ncr_fail('The role "Quality" is missing from the database.');
   end if;
 
   -- person_email is NOT NULL and UNIQUE, and the form does not ask for one,
