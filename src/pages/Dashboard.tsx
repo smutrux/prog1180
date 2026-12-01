@@ -4,6 +4,7 @@ import { NewNcrButton } from "../components/ncrModal";
 import { useAuth, useClerk } from "@clerk/react";
 import clerkSignInAppearance from "../components/clerkSignInAppearance";
 import { useCurrentUser } from "../components/currentUser";
+import Ncrs from "../components/ncrList";
 
 /** The dashboard: four headline numbers and the list of NCRs. */
 const Dashboard = () => {
@@ -30,6 +31,10 @@ const Dashboard = () => {
 				description="Quality Control Dashboard"
 			/>
 			<NewNcrButton />
+			<section className="dashboard-ncrs" aria-labelledby="dashboard-ncrs-title">
+				<h2 id="dashboard-ncrs-title">NCRs That Need Your Attention</h2>
+				<Ncrs show="all" simple />
+			</section>
 		</div>
 		
 	);

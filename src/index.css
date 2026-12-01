@@ -109,6 +109,10 @@ h2 {
 	padding-bottom: 4.5rem;
 }
 
+.dashboard-ncrs {
+	margin-top: 5rem;
+}
+
 .stack {
 	display: flex;
 	flex-direction: column;
