@@ -777,6 +777,31 @@ export async function unarchiveNcr(
 	return { ncrNumber: edit.ncrNumber, recordId: edit.ncrId };
 }
 
+/** Closes and archives an NCR without requiring the form to be complete. */
+export async function closeNcr(
+	ncrId: number,
+	statuses: StatusOption[],
+	personId: number,
+	progress: (message: string) => void = () => {},
+): Promise<void> {
+	if (personId === null)
+		throw new SubmitError("Your account is not loaded yet. Reload the page and try again.");
+	const target = statuses.find((s) => isClosedStatus(s.name));
+	if (!target) throw new MissingSeedError("A Closed NCR status");
+	progress("Archiving the NCR...");
+	throwIfError(
+		await supabase
+			.from("ncr")
+			.update({
+				ncr_status_id: target.id,
+				ncr_closed_at: new Date().toISOString(),
+				ncr_draft_data: null,
+				ncr_draft_step: null,
+			})
+			.eq("ncr_id", ncrId),
+	);
+}
+
 /** Every `ncr_list` row, in pages (the API returns at most 1000 rows per request). */
 export async function loadAllNcrRows(): Promise<NcrListRow[]> {
 	const PAGE = 1000;

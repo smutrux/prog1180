@@ -5,6 +5,7 @@ import { useCurrentUser } from "./currentUser";
 import {
 	DuplicateNcrNumberError,
 	SubmitError,
+	closeNcr,
 	loadFormLookups,
 	isDraftRecord,
 	loadNcrForEdit,
@@ -65,7 +66,7 @@ import {
 	reviewGroups,
 } from "./ncrForm/formSubmission";
 import { NCR_NUMBER, stampSections, validate } from "./ncrForm/formValidation";
-import { dismissToast, notifyLoading, notifySuccess } from "./toast";
+import { dismissToast, notifyError, notifyLoading, notifySuccess } from "./toast";
 
 export interface NcrFormProps {
 	edit?: boolean;
@@ -104,8 +105,10 @@ export default function NcrForm({
 	const [fileInputKey, setFileInputKey] = useState(0);
 	const [status, setStatus] = useState("");
 	const [submitted, setSubmitted] = useState<string | null>(null);
+	const [wasArchived, setWasArchived] = useState(false);
 	const [submitting, setSubmitting] = useState(false);
 	const [confirmingSubmit, setConfirmingSubmit] = useState(false);
+	const [confirmingArchive, setConfirmingArchive] = useState(false);
 	const [submitError, setSubmitError] = useState("");
 	const [lookups, setLookups] = useState<FormLookups>({
 		statuses: [],
@@ -299,6 +302,7 @@ export default function NcrForm({
 
 	function goTo(i: number) {
 		setConfirmingSubmit(false);
+		setConfirmingArchive(false);
 		setStep(i);
 		setErrors({});
 		setSubmitError("");
@@ -310,6 +314,7 @@ export default function NcrForm({
 		patch: Partial<FormValues[K]>,
 	) {
 		setConfirmingSubmit(false);
+		setConfirmingArchive(false);
 		setValues((prev) => ({
 			...prev,
 			[section]: { ...prev[section], ...patch },
@@ -425,6 +430,66 @@ export default function NcrForm({
 		}
 	}
 
+	async function archiveNcr() {
+		if (submitting || savingDraft) return;
+		if (!confirmingArchive) {
+			setConfirmingArchive(true);
+			setSubmitError("");
+			return;
+		}
+
+		setConfirmingArchive(false);
+		setSubmitting(true);
+		setSubmitError("");
+		const toastId = notifyLoading("Archiving NCR...");
+		try {
+			if (me.status !== "ready" || personId === null)
+				throw new SubmitError("Your account is not loaded yet. Reload the page and try again.");
+
+			let ncrId = editData?.ncrId ?? draftIdRef.current;
+			let ncrNumber = values.process.ncrNumber;
+			if (!edit) {
+				const draft = await saveDraft(
+					{
+						recordId: draftIdRef.current,
+						ncrNumber,
+						values,
+						step,
+						createdByPersonId: personId,
+					},
+					lookups.statuses,
+					setStatus,
+				);
+				draftIdRef.current = draft.recordId;
+				ncrId = draft.recordId;
+				ncrNumber = draft.ncrNumber;
+			}
+			if (ncrId === null)
+				throw new SubmitError("This NCR could not be found.");
+
+			await closeNcr(ncrId, lookups.statuses, personId, setStatus);
+			draftIdRef.current = null;
+			clearDrafts(prefix);
+			setHasDraft(false);
+			setDirtyIds(new Set());
+			setWasArchived(true);
+			setSubmitted(ncrNumber);
+			focusHeading.current = true;
+			setStatus(`NCR ${ncrNumber} archived and closed.`);
+			notifySuccess(`NCR ${ncrNumber} archived and closed.`, toastId);
+			onSaved?.(ncrNumber);
+			if (editData)
+				setEditData({ ...editData, isArchived: true });
+		} catch (err) {
+			dismissToast(toastId);
+			const message = `${messageOf(err)} The NCR was not archived.`;
+			setStatus(message);
+			notifyError(message);
+		} finally {
+			setSubmitting(false);
+		}
+	}
+
 	async function saveAndContinue() {
 		const sections = sectionsFor(values.defect.engineeringRequired === "yes");
 		const current = sections[step];
@@ -529,6 +594,7 @@ export default function NcrForm({
 			const found = validate(section.id, values, files, true);
 			if (Object.keys(found).length) {
 				setConfirmingSubmit(false);
+				setConfirmingArchive(false);
 				goTo(i);
 				showErrors(found);
 				return;
@@ -543,6 +609,7 @@ export default function NcrForm({
 		}
 		if (!confirmingSubmit) {
 			setConfirmingSubmit(true);
+			setConfirmingArchive(false);
 			setSubmitError("");
 			return;
 		}
@@ -570,6 +637,7 @@ export default function NcrForm({
 			clearDrafts(prefix);
 			setHasDraft(false);
 			setDirtyIds(new Set());
+			setWasArchived(false);
 			setSubmitted(result.ncrNumber);
 			focusHeading.current = true;
 			setStatus(`NCR ${result.ncrNumber} ${edit ? "updated" : "submitted"}.`);
@@ -673,12 +741,16 @@ export default function NcrForm({
 		return (
 			<div className="ncr-form">
 				<h1 ref={headingRef} tabIndex={-1}>
-					NCR {submitted} {edit ? "updated" : "submitted"}
+					{wasArchived
+						? `NCR ${submitted} archived and closed`
+						: `NCR ${submitted} ${edit ? "updated" : "submitted"}`}
 				</h1>
-				<p>
-					{edit
-						? "The changes were saved to the database."
-						: "The report was saved to the database."}
+				<p role="status">
+					{wasArchived
+						? "This NCR is now closed and archived."
+						: edit
+							? "The changes were saved to the database."
+							: "The report was saved to the database."}
 				</p>
 				<div className="ncr-actions">
 					{!edit && (
@@ -688,6 +760,7 @@ export default function NcrForm({
 							bold
 							onClick={() => {
 								setSubmitted(null);
+								setWasArchived(false);
 								resetForm("Started a new NCR.");
 							}}
 						/>
@@ -698,9 +771,6 @@ export default function NcrForm({
 						</button>
 					)}
 				</div>
-				<p role="status" className="ncr-status">
-					{status}
-				</p>
 				<FormStyles />
 			</div>
 		);
@@ -885,6 +955,7 @@ export default function NcrForm({
 									files={files}
 									onFilesChange={(nextFiles) => {
 										setConfirmingSubmit(false);
+										setConfirmingArchive(false);
 										setFiles(nextFiles);
 									}}
 									fileInputKey={fileInputKey}
@@ -950,6 +1021,22 @@ export default function NcrForm({
 									onClick={() => void saveDraftNow()}
 								>
 									{savingDraft ? "Saving draft..." : "Save draft"}
+								</button>
+							)}
+							{step === reviewStep && (
+								<button
+									type="button"
+									className={`ncr-btn ncr-archive-btn${confirmingArchive ? " ncr-submit-confirmation" : ""}`}
+									aria={
+										confirmingArchive
+											? "Are you sure? Click again to archive and close the NCR"
+											: "Archive NCR"
+									}
+									onClick={() => void archiveNcr()}
+									disabled={submitting || savingDraft}
+								>
+									{confirmingArchive && <FiAlertTriangle aria-hidden="true" />}
+									{confirmingArchive ? "Are you sure?" : "Archive NCR"}
 								</button>
 							)}
 							<Button
