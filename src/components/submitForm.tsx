@@ -1027,11 +1027,6 @@ export default function NcrForm({
 								<button
 									type="button"
 									className={`ncr-btn ncr-archive-btn${confirmingArchive ? " ncr-submit-confirmation" : ""}`}
-									aria={
-										confirmingArchive
-											? "Are you sure? Click again to archive and close the NCR"
-											: "Archive NCR"
-									}
 									onClick={() => void archiveNcr()}
 									disabled={submitting || savingDraft}
 								>
