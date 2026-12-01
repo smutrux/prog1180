@@ -491,7 +491,7 @@ export function NewNcrButton({
 	const [open, setOpen] = useState(false);
 	const me = useCurrentUser();
 	const canEdit =
-		me.status === "ready" && !me.isPending && canCreateNcr(me.roles);
+		me.status === "ready" && canCreateNcr(me.roles);
 	return (
 		<>
 			<div className="ncr-new-btn">

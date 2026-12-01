@@ -8,10 +8,7 @@ import {
 import { useUser } from "@clerk/react";
 import { supabase } from "../utils/supabase";
 
-/** The role.role_name that new users get. Must exist in the role table. */
-export const PENDING_ROLE = "Pending";
-
-/** Where the lookup stands. Pending users are view-only. */
+/** Where the lookup stands. */
 export type CurrentUser =
 	| { status: "loading" | "signed-out" }
 	| { status: "error"; message: string }
@@ -19,11 +16,10 @@ export type CurrentUser =
 			status: "ready";
 			/** The signed-in person's person.person_id. */
 			personId: number;
-			/** Their full name as stored in the person table, for example "Ana M. Silva". */
+			/** Their full name as stored in the person table, for example "Quality Silva". */
 			name: string;
-			/** A person has one role now. Kept as a list so existing checks still work. */
+			/** A person has one role. Kept as a list so existing checks still work. */
 			roles: string[];
-			isPending: boolean;
 	  };
 
 const CurrentUserContext = createContext<CurrentUser>({ status: "loading" });
@@ -37,6 +33,11 @@ interface Synced {
 	roles: string[];
 }
 
+interface RoleRow {
+	role_id: number;
+	role_name: string;
+}
+
 const joinName = (...parts: (string | null | undefined)[]) =>
 	parts.map((p) => (p ?? "").trim()).filter(Boolean).join(" ");
 
@@ -46,23 +47,41 @@ const inFlight = new Map<string, Promise<Synced>>();
 /** Escapes % _ and \ so an email is matched exactly by ilike. */
 const likeExact = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 
-async function findPerson(email: string): Promise<Synced | null> {
+/**
+ * A user's first name is the name of their role. Matches it against the role
+ * table without caring about case, so "quality" and "QUALITY" both find Quality.
+ */
+async function findRole(firstName: string): Promise<RoleRow> {
+	const { data, error } = await supabase.from("role").select("role_id, role_name");
+	if (error) throw new Error(error.message);
+
+	const wanted = firstName.trim().toLowerCase();
+	const role = (data ?? []).find((r) => r.role_name.trim().toLowerCase() === wanted);
+	if (!role) {
+		const valid = (data ?? []).map((r) => r.role_name).join(", ");
+		throw new Error(`"${firstName}" is not a role. The first name on the account must be one of: ${valid}.`);
+	}
+	return role;
+}
+
+async function findPerson(
+	email: string,
+): Promise<{ personId: number; name: string; roleId: number | null } | null> {
 	const { data, error } = await supabase
 		.from("person")
-		.select("person_id, person_first_name, person_middle_name, person_last_name, role ( role_name )")
+		.select("person_id, person_first_name, person_middle_name, person_last_name, role_id")
 		.ilike("person_email", likeExact(email))
 		.maybeSingle();
 	if (error) throw new Error(error.message);
 	if (!data) return null;
-	const roleName = data.role?.role_name ?? "";
 	return {
 		personId: data.person_id,
 		name: joinName(data.person_first_name, data.person_middle_name, data.person_last_name),
-		roles: roleName ? [roleName] : [],
+		roleId: data.role_id,
 	};
 }
 
-/** Finds the person by email (or creates them as Pending) and returns their id and role. */
+/** Finds the person by email (or creates them) and returns their id and the role their first name gives. */
 async function syncPerson(
 	email: string,
 	first: string,
@@ -73,16 +92,20 @@ async function syncPerson(
 	if (existing) return existing;
 
 	const work = (async () => {
-		const found = await findPerson(email);
-		if (found) return found;
+		const role = await findRole(first);
 
-		const { data: pending, error: roleError } = await supabase
-			.from("role")
-			.select("role_id")
-			.eq("role_name", PENDING_ROLE)
-			.maybeSingle();
-		if (roleError) throw new Error(roleError.message);
-		if (!pending) throw new Error(`The role table has no "${PENDING_ROLE}" role.`);
+		const found = await findPerson(email);
+		if (found) {
+			// role_id is a copy of the role the first name gives, so fix it if it drifted.
+			if (found.roleId !== role.role_id) {
+				const { error } = await supabase
+					.from("person")
+					.update({ role_id: role.role_id })
+					.eq("person_id", found.personId);
+				if (error) throw new Error(error.message);
+			}
+			return { personId: found.personId, name: found.name, roles: [role.role_name] };
+		}
 
 		const { data: created, error } = await supabase
 			.from("person")
@@ -92,7 +115,7 @@ async function syncPerson(
 				person_middle_name: null,
 				person_last_name: last,
 				person_phone: phone || null,
-				role_id: pending.role_id,
+				role_id: role.role_id,
 			})
 			.select("person_id")
 			.single();
@@ -100,11 +123,11 @@ async function syncPerson(
 			// Another tab created the same person a moment ago.
 			if (error.code === "23505") {
 				const again = await findPerson(email);
-				if (again) return again;
+				if (again) return { personId: again.personId, name: again.name, roles: [role.role_name] };
 			}
 			throw new Error(error.message);
 		}
-		return { personId: created.person_id, name: joinName(first, last), roles: [PENDING_ROLE] };
+		return { personId: created.person_id, name: joinName(first, last), roles: [role.role_name] };
 	})();
 
 	inFlight.set(email, work);
@@ -146,9 +169,7 @@ export const CurrentUserProvider = ({ children }: { children: ReactNode }) => {
 		)
 			.then(({ personId, name, roles }) => {
 				if (cancelled) return;
-				const isPending =
-					roles.length === 0 || roles.every((r) => r === PENDING_ROLE);
-				setState({ status: "ready", personId, name, roles, isPending });
+				setState({ status: "ready", personId, name, roles });
 			})
 			.catch((err) => {
 				if (cancelled) return;

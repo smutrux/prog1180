@@ -334,7 +334,7 @@ const Ncrs = ({
 	label = "Non-conformance reports",
 }: NcrsProps) => {
 	const me = useCurrentUser();
-	const editable = allowEdit && me.status === "ready" && !me.isPending;
+	const editable = allowEdit && me.status === "ready";
 
 	const defaultDate = simple || show === "archived" ? ALL_TIME : DEFAULT_DATE;
 
