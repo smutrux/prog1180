@@ -112,6 +112,8 @@ export function reviewGroups(
 	files: File[],
 	l: FormLookups,
 	existingFiles: string[],
+	/** The sections shown in the form; others are left off the review. */
+	visible?: readonly SectionId[],
 ) {
 	const yesNo =
 		v.defect.isNonconforming === "yes"
@@ -269,7 +271,8 @@ export function reviewGroups(
 	] as ReviewGroup[];
 	return groups.filter(
 		(group) =>
-			group.id !== "engineering" || v.defect.engineeringRequired === "yes",
+			(group.id !== "engineering" || v.defect.engineeringRequired === "yes") &&
+			(!visible || visible.includes(group.id)),
 	);
 }
 

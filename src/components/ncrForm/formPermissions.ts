@@ -70,6 +70,10 @@ const SECTION_STAGE: Record<SectionId, NcrStage> = {
 	qualityFinalReview: "qualityFinalReview",
 };
 
+/** True when an NCR at `stage` has already been sent to (or past) `target`. */
+export const stageReached = (stage: NcrStage, target: NcrStage) =>
+	STAGES.indexOf(stage) >= STAGES.indexOf(target);
+
 export const isAdmin = (roles: readonly string[]) => roles.includes(ROLE.admin);
 
 /** True when one of these roles works on the NCR at this stage. */

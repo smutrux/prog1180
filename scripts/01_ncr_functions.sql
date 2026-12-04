@@ -100,6 +100,14 @@ begin
   end if;
 end $$;
 
+-- Issue #104: an NCR that was sent on without an engineering row skipped
+-- Engineering, so its "engineering required" answer is No. Store it, so the
+-- edit form does not ask again. Safe to re-run.
+update public.ncr n set ncr_engineering_required = false
+where n.ncr_engineering_required is null
+  and n.ncr_stage not in ('quality', 'engineering')
+  and not exists (select 1 from public.engineering e where e.ncr_id = n.ncr_id);
+
 -- ---------------------------------------------------------------------
 -- 1. Private helpers (not exposed through the API)
 -- ---------------------------------------------------------------------

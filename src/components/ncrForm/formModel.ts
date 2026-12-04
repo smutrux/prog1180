@@ -3,6 +3,7 @@ import {
 	DEPARTMENT_TEXT_MAX_LENGTH,
 	INVALID_TEXT_CONTROLS,
 } from "../ncrConstraints";
+import { stageReached, type NcrStage } from "./formPermissions";
 import {
 	PROCESS_LABELS,
 	type FormLookups,
@@ -130,7 +131,32 @@ export const SAVED_IDS: SectionId[] = [
 	"inspector",
 ];
 
-export function sectionsFor(engineeringRequired: boolean) {
+/** The stage at which each department's section first appears. */
+const SECTION_REACHED: Partial<Record<SectionId, NcrStage>> = {
+	engineering: "engineering",
+	operations: "operations",
+	procurement: "procurement",
+	qualityFinalReview: "qualityFinalReview",
+};
+
+/**
+ * The form's sections, in order. Engineering only appears when Quality says
+ * it is required. A department's section stays hidden until the NCR has been
+ * sent to that department (`stage`), so Quality starts with only its own
+ * sections. Leave `stage` out to get every section.
+ */
+export function sectionsFor(
+	engineeringRequired: boolean,
+	stage: NcrStage = "closed",
+) {
+	return allSections(engineeringRequired).filter((section) => {
+		const reached =
+			section.id === "review" ? undefined : SECTION_REACHED[section.id];
+		return !reached || stageReached(stage, reached);
+	});
+}
+
+function allSections(engineeringRequired: boolean) {
 	const sections = [...BASE_SECTIONS];
 	{
 		const reviewIndex = sections.findIndex(
