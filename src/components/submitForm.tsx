@@ -5,6 +5,7 @@ import { useCurrentUser } from "./currentUser";
 import {
 	DuplicateNcrNumberError,
 	SubmitError,
+	advanceNcrStage,
 	closeNcr,
 	loadFormLookups,
 	isDraftRecord,
@@ -51,7 +52,14 @@ import {
 	type SectionId,
 	type SectionProps,
 } from "./ncrForm/formModel";
-import { canEditSection, rolesThatEdit } from "./ncrForm/formPermissions";
+import {
+	STAGE_LABEL,
+	canEditSection,
+	nextStage,
+	ownsStage,
+	readOnlyReason,
+	stageOf,
+} from "./ncrForm/formPermissions";
 import {
 	CREATE_PREFIX,
 	clearDrafts,
@@ -87,8 +95,6 @@ export default function NcrForm({
 	const personId = me.status === "ready" ? me.personId : null;
 	const myName = me.status === "ready" ? me.name : "";
 	const roles = me.status === "ready" ? me.roles : [];
-	/** Whether the signed-in person's role may change this section. */
-	const canEdit = (id: SectionId) => canEditSection(roles, id);
 	const [values, setValues] = useState<FormValues>(() => makeDefaults(""));
 	const [saved, setSaved] = useState<Record<SectionId, boolean>>(
 		() =>
@@ -108,6 +114,8 @@ export default function NcrForm({
 	const [wasArchived, setWasArchived] = useState(false);
 	const [submitting, setSubmitting] = useState(false);
 	const [confirmingSubmit, setConfirmingSubmit] = useState(false);
+	const [confirmingHandoff, setConfirmingHandoff] = useState(false);
+	const [sentTo, setSentTo] = useState<string | null>(null);
 	const [confirmingArchive, setConfirmingArchive] = useState(false);
 	const [submitError, setSubmitError] = useState("");
 	const [lookups, setLookups] = useState<FormLookups>({
@@ -125,6 +133,10 @@ export default function NcrForm({
 	const [editData, setEditData] = useState<NcrEditData | null>(null);
 	const isArchived = edit && editData?.isArchived === true;
 	const isDraft = !edit && !!data && isDraftRecord(data);
+	/** The department the NCR is with. A new NCR or a draft is still with Quality. */
+	const stage = stageOf(edit ? editData?.stage : "quality");
+	/** Whether the signed-in person may change this section at the NCR's current stage. */
+	const canEdit = (id: SectionId) => canEditSection(roles, id, stage);
 	const draftIdRef = useRef<number | null>(null);
 	const [savingDraft, setSavingDraft] = useState(false);
 
@@ -302,6 +314,7 @@ export default function NcrForm({
 
 	function goTo(i: number) {
 		setConfirmingSubmit(false);
+		setConfirmingHandoff(false);
 		setConfirmingArchive(false);
 		setStep(i);
 		setErrors({});
@@ -314,6 +327,7 @@ export default function NcrForm({
 		patch: Partial<FormValues[K]>,
 	) {
 		setConfirmingSubmit(false);
+		setConfirmingHandoff(false);
 		setConfirmingArchive(false);
 		setValues((prev) => ({
 			...prev,
@@ -583,7 +597,11 @@ export default function NcrForm({
 		if (ok || savedToDatabase) notifySuccess(`${current.title} saved.`);
 	}
 
-	async function submit() {
+	/**
+	 * Saves the NCR. A new NCR is sent on to the next department as part of
+	 * the submit. With `handoff`, an existing NCR is saved and then sent on.
+	 */
+	async function submit(handoff = false) {
 		if (submitting) return;
 		const sections = sectionsFor(values.defect.engineeringRequired === "yes");
 		for (let i = 0; i < sections.length; i++) {
@@ -607,13 +625,16 @@ export default function NcrForm({
 			focusSubmitError.current = true;
 			return;
 		}
-		if (!confirmingSubmit) {
-			setConfirmingSubmit(true);
+		const confirmed = handoff ? confirmingHandoff : confirmingSubmit;
+		if (!confirmed) {
+			setConfirmingSubmit(!handoff);
+			setConfirmingHandoff(handoff);
 			setConfirmingArchive(false);
 			setSubmitError("");
 			return;
 		}
 		setConfirmingSubmit(false);
+		setConfirmingHandoff(false);
 		setSubmitting(true);
 		setSubmitError("");
 		const toastId = notifyLoading(edit ? "Updating NCR..." : "Submitting NCR...");
@@ -633,6 +654,21 @@ export default function NcrForm({
 				edit && editData
 					? await updateNcr(editData, submission, setStatus)
 					: await submitNcr(submission, setStatus, draftIdRef.current);
+			// A new NCR is sent on by the database as part of the submit.
+			let newStage = edit ? null : nextStage("quality", submission.engineeringRequired);
+			if (handoff && edit && editData && personId !== null) {
+				setStatus("Sending the NCR on...");
+				try {
+					newStage = stageOf(await advanceNcrStage(editData.ncrId, personId));
+				} catch (err) {
+					throw new SubmitError(
+						`Your changes were saved, but the NCR was not sent on. ${messageOf(err)}`,
+					);
+				}
+				setEditData({ ...editData, stage: newStage });
+			}
+			const sent = newStage ? ` and sent to ${STAGE_LABEL[newStage]}` : "";
+			setSentTo(newStage ? STAGE_LABEL[newStage] : null);
 			draftIdRef.current = null;
 			clearDrafts(prefix);
 			setHasDraft(false);
@@ -640,9 +676,9 @@ export default function NcrForm({
 			setWasArchived(false);
 			setSubmitted(result.ncrNumber);
 			focusHeading.current = true;
-			setStatus(`NCR ${result.ncrNumber} ${edit ? "updated" : "submitted"}.`);
+			setStatus(`NCR ${result.ncrNumber} ${edit ? "updated" : "submitted"}${sent}.`);
 			notifySuccess(
-				`NCR ${result.ncrNumber} ${edit ? "updated" : "submitted"}.`,
+				`NCR ${result.ncrNumber} ${edit ? "updated" : "submitted"}${sent}.`,
 				toastId,
 			);
 			onSaved?.(result.ncrNumber);
@@ -751,6 +787,7 @@ export default function NcrForm({
 						: edit
 							? "The changes were saved to the database."
 							: "The report was saved to the database."}
+					{!wasArchived && sentTo && ` It is now with ${sentTo}.`}
 				</p>
 				<div className="ncr-actions">
 					{!edit && (
@@ -761,6 +798,7 @@ export default function NcrForm({
 							onClick={() => {
 								setSubmitted(null);
 								setWasArchived(false);
+								setSentTo(null);
 								resetForm("Started a new NCR.");
 							}}
 						/>
@@ -777,6 +815,14 @@ export default function NcrForm({
 	}
 
 	const currentEditable = current.id === "review" || canEdit(current.id);
+	const engineeringRequired = values.defect.engineeringRequired === "yes";
+	/** Where the NCR goes when this person sends it on, or null when they cannot. */
+	const handoffTo =
+		edit && !isArchived && ownsStage(roles, stage)
+			? nextStage(stage, engineeringRequired)
+			: null;
+	/** Whether this person can change anything on this NCR now. */
+	const anyEditable = sections.some((s) => s.id !== "review" && canEdit(s.id));
 	const primaryLabel =
 		step === reviewStep
 			? submitting
@@ -787,7 +833,7 @@ export default function NcrForm({
 					? "Are you sure?"
 				: edit
 					? "Save changes"
-					: "Submit NCR"
+					: `Submit and send to ${STAGE_LABEL[nextStage("quality", engineeringRequired)!]}`
 			: currentEditable
 				? "Save & Next Section"
 				: "Next";
@@ -816,6 +862,17 @@ export default function NcrForm({
 			<h1 id="ncr-title">
 				{edit ? `Edit NCR ${p.ncrNumber}` : "Non-conformance report (NCR)"}
 			</h1>
+
+			{edit && !isArchived && (
+				<p className="ncr-note ncr-stage-note">
+					This NCR is with <strong>{STAGE_LABEL[stage]}</strong>.{" "}
+					{ownsStage(roles, stage)
+						? handoffTo
+							? `Fill in your sections, then choose "Send to ${STAGE_LABEL[handoffTo]}" on the last page.`
+							: "Fill in your sections. Archive the NCR when it is done."
+						: "You can read it, but only that department can change it now."}
+				</p>
+			)}
 
 			<FormNav
 				sections={sections}
@@ -900,8 +957,8 @@ export default function NcrForm({
 					<>
 						{!currentEditable && !isArchived && me.status === "ready" && (
 							<p className="ncr-note">
-								You can read this section but not change it. It is edited by{" "}
-								{rolesThatEdit(current.id).join(" or ")}.
+								You can read this section but not change it.{" "}
+								{readOnlyReason(roles, current.id, stage)}
 							</p>
 						)}
 						<fieldset
@@ -1034,24 +1091,44 @@ export default function NcrForm({
 									{confirmingArchive ? "Are you sure?" : "Archive NCR"}
 								</button>
 							)}
-							<Button
-								text={primaryLabel}
-								aria={
-									confirmingSubmit
-										? `Are you sure? Click again to ${edit ? "save changes" : "submit the NCR"}`
-										: primaryLabel
-								}
-								bold
-								className={
-									confirmingSubmit ? "ncr-submit-confirmation" : undefined
-								}
-								icon={confirmingSubmit ? FiAlertTriangle : undefined}
-								enabled={!submitting}
-								onClick={() => {
-									if (step === reviewStep) void submit();
-									else void saveAndContinue();
-								}}
-							/>
+							{step === reviewStep && handoffTo && (
+								<button
+									type="button"
+									className={`ncr-btn${confirmingHandoff ? " ncr-submit-confirmation" : ""}`}
+									aria-label={
+										confirmingHandoff
+											? `Are you sure? Click again to save and send this NCR to ${STAGE_LABEL[handoffTo]}`
+											: undefined
+									}
+									onClick={() => void submit(true)}
+									disabled={submitting || savingDraft}
+								>
+									{confirmingHandoff && <FiAlertTriangle aria-hidden="true" />}
+									{confirmingHandoff
+										? "Are you sure?"
+										: `Send to ${STAGE_LABEL[handoffTo]}`}
+								</button>
+							)}
+							{(step !== reviewStep || !edit || anyEditable) && (
+								<Button
+									text={primaryLabel}
+									aria={
+										confirmingSubmit
+											? `Are you sure? Click again to ${edit ? "save changes" : "submit the NCR"}`
+											: primaryLabel
+									}
+									bold
+									className={
+										confirmingSubmit ? "ncr-submit-confirmation" : undefined
+									}
+									icon={confirmingSubmit ? FiAlertTriangle : undefined}
+									enabled={!submitting}
+									onClick={() => {
+										if (step === reviewStep) void submit();
+										else void saveAndContinue();
+									}}
+								/>
+							)}
 						</>
 					)}
 				</div>

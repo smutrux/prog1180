@@ -49,6 +49,8 @@ export interface NcrListRow extends NcrRecord {
 	has_engineering: boolean;
 	has_purchasing: boolean;
 	disposition_label: string | null;
+	/** Which department the NCR is with (see formPermissions.ts). */
+	ncr_stage: string | null;
 }
 
 export interface SupplierOption {
@@ -345,6 +347,8 @@ export interface NcrEditData {
 	createdAt: string;
 	closedAt: string | null;
 	isReinspectable: boolean;
+	/** Which department the NCR is with (ncr.ncr_stage). See formPermissions.ts. */
+	stage: string;
 	processApplicable: string;
 	statusId: number | null;
 	supplier: string | null;
@@ -357,7 +361,7 @@ export interface NcrEditData {
 	problemTypeLabels: string[];
 	defectDescription: string;
 	isNonconforming: boolean | null;
-	/** True when an engineering row exists. Null when there is none, because "not required" and "not yet answered" look the same in the database. */
+	/** Whether Quality said engineering is required (ncr.ncr_engineering_required). True when an engineering row exists. */
 	engineeringRequired: boolean | null;
 	engineeringDisposition: string;
 	engineeringInstructions: string;
@@ -399,6 +403,7 @@ export interface NcrEditData {
 /** Everything the form and the details window show about one NCR, in one request. */
 const EDIT_SELECT = `
 	ncr_id, ncr_number, ncr_status_id, ncr_created_at, ncr_closed_at, ncr_is_reinspectable,
+	ncr_stage, ncr_engineering_required,
 	qa (
 		qa_defect_desc, qa_quantity_defective, qa_is_non_conforming,
 		ncr_process_applicable ( ncr_process_applicable_label ),
@@ -498,6 +503,7 @@ export async function loadNcrForEdit(rec: Pick<NcrRecord, "ncr_id">): Promise<Nc
 		createdAt: row.ncr_created_at,
 		closedAt: row.ncr_closed_at,
 		isReinspectable: row.ncr_is_reinspectable,
+		stage: row.ncr_stage,
 		processApplicable: (qa?.ncr_process_applicable?.ncr_process_applicable_label ?? "").trim(),
 		statusId: row.ncr_status_id,
 		supplier: supplierName && !same(supplierName, IN_HOUSE_SUPPLIER) ? supplierName : null,
@@ -516,7 +522,7 @@ export async function loadNcrForEdit(rec: Pick<NcrRecord, "ncr_id">): Promise<Nc
 			.filter(Boolean),
 		defectDescription: (qa?.qa_defect_desc ?? "").trim(),
 		isNonconforming: qa?.qa_is_non_conforming ?? null,
-		engineeringRequired: engineering ? true : null,
+		engineeringRequired: engineering ? true : row.ncr_engineering_required,
 		engineeringDisposition: (engineering?.ncr_disposition?.ncr_disposition_label ?? "").trim(),
 		engineeringInstructions: engineering?.engineering_disposition_steps ?? "",
 		engineeringDrawingUpdateRequired: engineering?.engineering_is_drawing_update_required ?? null,
@@ -666,6 +672,7 @@ function payload(s: NcrSubmission, ncrId: number | null) {
 		problem_type_ids: s.problemTypeIds,
 		defect_description: s.defectDescription,
 		is_non_conforming: s.isNonconforming,
+		engineering_required: s.engineeringRequired,
 		operations: {
 			disposition: s.operationsDisposition,
 			instructions: s.operationsInstructions,
@@ -755,6 +762,17 @@ export async function updateNcr(
 		await saveProcurement(res.ncr_id, s.procurement);
 	}
 	return { ncrNumber: res.ncr_number, recordId: res.ncr_id };
+}
+
+/**
+ * Hands the NCR to the next department and returns its new stage. Only the
+ * department it is with now (or an Administrator) may do this; the database
+ * checks it.
+ */
+export async function advanceNcrStage(ncrId: number, personId: number): Promise<string> {
+	return unwrap<string>(
+		await db.rpc("advance_ncr_stage", { p_ncr_id: ncrId, p_person_id: personId }),
+	);
 }
 
 /** Moves an archived (closed) NCR back to the open status, so it can be edited again. */

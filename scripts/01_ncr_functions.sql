@@ -61,6 +61,45 @@ create table if not exists public.ncr_quality_final_review (
   updated_at timestamptz not null default now()
 );
 
+-- Handoff (issue #94): every NCR is with one department at a time, and only
+-- that department (or an Administrator) may change it. The stages, in order:
+--   quality -> engineering (only when required) -> operations -> procurement
+--   -> qualityFinalReview -> closed
+-- The first run adds the columns and works out the stage of existing NCRs.
+do $$
+begin
+  if not exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'ncr' and column_name = 'ncr_stage'
+  ) then
+    alter table public.ncr
+      add column ncr_stage text not null default 'quality',
+      add column ncr_engineering_required boolean,
+      add constraint ncr_stage_chk check (ncr_stage in
+        ('quality', 'engineering', 'operations', 'procurement', 'qualityFinalReview', 'closed'));
+
+    -- Existing NCRs: an engineering row means engineering was required.
+    update public.ncr n set ncr_engineering_required = true
+    where exists (select 1 from public.engineering e where e.ncr_id = n.ncr_id);
+
+    -- Submitted NCRs are with the furthest department that has filled anything in.
+    update public.ncr n set ncr_stage = case
+      when exists (select 1 from public.ncr_status s
+                   where s.ncr_status_id = n.ncr_status_id
+                     and s.ncr_status_label ~* 'clos') then 'closed'
+      when exists (select 1 from public.ncr_quality_final_review q where q.ncr_id = n.ncr_id
+                   and (q.quality_final_inspection_result <> '' or q.quality_final_comments <> ''
+                        or q.quality_closed_by <> '' or q.quality_final_acceptance_confirmed is not null))
+        then 'qualityFinalReview'
+      when exists (select 1 from public.ncr_procurement r where r.ncr_id = n.ncr_id
+                   and (r.procurement_delay_communication <> '' or r.procurement_return_requested is not null))
+        then 'procurement'
+      else 'operations'
+    end
+    where n.ncr_draft_data is null or btrim(n.ncr_draft_data) = '';
+  end if;
+end $$;
+
 -- ---------------------------------------------------------------------
 -- 1. Private helpers (not exposed through the API)
 -- ---------------------------------------------------------------------
@@ -88,6 +127,130 @@ as $$
     where ncr_status_id = p_status_id and ncr_status_label ~* 'clos'
   );
 $$;
+
+-- The role that works on an NCR at this stage (also the role that edits the section of the same name).
+create or replace function private.ncr_stage_role(p_stage text)
+returns text
+language sql
+immutable
+as $$
+  select case p_stage
+    when 'quality' then 'Quality'
+    when 'engineering' then 'Engineering'
+    when 'operations' then 'Operations'
+    when 'procurement' then 'Procurement'
+    when 'qualityFinalReview' then 'Quality'
+  end;
+$$;
+
+-- A stage's name as people read it, for messages and the audit trail.
+create or replace function private.ncr_stage_label(p_stage text)
+returns text
+language sql
+immutable
+as $$
+  select case p_stage
+    when 'quality' then 'Quality'
+    when 'engineering' then 'Engineering'
+    when 'operations' then 'Operations'
+    when 'procurement' then 'Procurement'
+    when 'qualityFinalReview' then 'Quality (final review)'
+    when 'closed' then 'nobody (it is closed)'
+  end;
+$$;
+
+-- The role_name of a person, or null.
+create or replace function private.ncr_person_role(p_person_id integer)
+returns text
+language sql
+stable
+set search_path = public
+as $$
+  select r.role_name from person p join role r on r.role_id = p.role_id
+  where p.person_id = p_person_id;
+$$;
+
+-- True when this person may change an NCR's `p_section` work while the NCR is at `p_stage`:
+-- an Administrator always may; anyone else only when the NCR is at that section's
+-- stage and the section belongs to their role.
+create or replace function private.ncr_may_edit(p_person_id integer, p_stage text, p_section text)
+returns boolean
+language sql
+stable
+set search_path = public, private
+as $$
+  select coalesce(
+    private.ncr_person_role(p_person_id) = 'Administrator'
+    or (p_stage = p_section and private.ncr_person_role(p_person_id) = private.ncr_stage_role(p_section)),
+    false);
+$$;
+
+-- Fails unless this person may change `p_section` of the NCR right now.
+create or replace function private.ncr_require_edit(p_ncr_id integer, p_person_id integer, p_section text)
+returns void
+language plpgsql
+stable
+set search_path = public, private
+as $$
+declare
+  v_stage text;
+begin
+  select ncr_stage into v_stage from ncr where ncr_id = p_ncr_id;
+  if v_stage is null then
+    perform private.ncr_fail('This NCR no longer exists. Close the form and reload the list.');
+  end if;
+  if not private.ncr_may_edit(p_person_id, v_stage, p_section) then
+    perform private.ncr_fail(format(
+      'This NCR is with %s right now, so the %s section cannot be changed by your account.',
+      private.ncr_stage_label(v_stage), private.ncr_stage_label(p_section)), p_section);
+  end if;
+end $$;
+
+-- Rows of the department tables may only be written by the department the NCR is with.
+-- TG_ARGV[0] = the section, TG_ARGV[1] = the column that holds the person writing.
+create or replace function private.ncr_guard_section_row()
+returns trigger
+language plpgsql
+set search_path = public, private
+as $$
+begin
+  perform private.ncr_require_edit(
+    new.ncr_id, (to_jsonb(new)->>tg_argv[1])::integer, tg_argv[0]);
+  return new;
+end $$;
+
+drop trigger if exists ncr_guard on public.engineering;
+create trigger ncr_guard before insert or update on public.engineering
+  for each row execute function private.ncr_guard_section_row('engineering', 'engineer_person_id');
+drop trigger if exists ncr_guard on public.ncr_operations;
+create trigger ncr_guard before insert or update on public.ncr_operations
+  for each row execute function private.ncr_guard_section_row('operations', 'updated_by_person_id');
+drop trigger if exists ncr_guard on public.ncr_procurement;
+create trigger ncr_guard before insert or update on public.ncr_procurement
+  for each row execute function private.ncr_guard_section_row('procurement', 'updated_by_person_id');
+drop trigger if exists ncr_guard on public.ncr_quality_final_review;
+create trigger ncr_guard before insert or update on public.ncr_quality_final_review
+  for each row execute function private.ncr_guard_section_row('qualityFinalReview', 'updated_by_person_id');
+
+-- Closing an NCR moves it to the closed stage; reopening a closed one hands it
+-- back to Quality's final review.
+create or replace function private.ncr_stage_follows_status()
+returns trigger
+language plpgsql
+set search_path = public, private
+as $$
+begin
+  if private.ncr_status_is_closed(new.ncr_status_id) then
+    new.ncr_stage := 'closed';
+  elsif new.ncr_stage = 'closed' then
+    new.ncr_stage := 'qualityFinalReview';
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists ncr_stage_follows_status on public.ncr;
+create trigger ncr_stage_follows_status before insert or update of ncr_status_id on public.ncr
+  for each row execute function private.ncr_stage_follows_status();
 
 -- Finds or creates supplier, purchase order, sales order, item and the two
 -- line items. Returns the sales order line id that the NCR points at.
@@ -320,6 +483,8 @@ begin
     perform private.ncr_fail('Your account is not loaded yet. Reload the page and try again.');
   end if;
 
+  perform private.ncr_require_edit(p_ncr_id, p_person_id, p_section);
+
   if p_section = 'operations' then
     insert into ncr_operations (
       ncr_id, operations_disposition, operations_instructions, operations_comments,
@@ -401,16 +566,74 @@ begin
   end if;
 end $$;
 
--- Persists all workflow sections as part of the main submit/edit transaction.
+-- Persists the workflow sections as part of the main submit/edit transaction.
+-- Only the sections this person may change at the NCR's current stage are written.
 create or replace function private.ncr_sync_workflow(p jsonb, p_ncr_id integer, p_person_id integer)
 returns void
 language plpgsql
 set search_path = public, private
 as $$
+declare
+  v_stage   text;
+  v_section text;
 begin
-  perform public.save_ncr_section(p_ncr_id, 'operations', coalesce(p->'operations', '{}'::jsonb), p_person_id);
-  perform public.save_ncr_section(p_ncr_id, 'procurement', coalesce(p->'procurement', '{}'::jsonb), p_person_id);
-  perform public.save_ncr_section(p_ncr_id, 'qualityFinalReview', coalesce(p->'qualityFinalReview', '{}'::jsonb), p_person_id);
+  select ncr_stage into v_stage from ncr where ncr_id = p_ncr_id;
+  foreach v_section in array array['operations', 'procurement', 'qualityFinalReview'] loop
+    if private.ncr_may_edit(p_person_id, v_stage, v_section) then
+      perform public.save_ncr_section(p_ncr_id, v_section, coalesce(p->v_section, '{}'::jsonb), p_person_id);
+    end if;
+  end loop;
+end $$;
+
+-- Hands an NCR to the next department. Only the department it is with now
+-- (or an Administrator) may do this. Returns the new stage.
+--   quality -> engineering when engineering is required, else operations
+--   engineering -> operations -> procurement -> qualityFinalReview
+-- The final review ends by closing the NCR (Archive), not by a handoff.
+create or replace function public.advance_ncr_stage(p_ncr_id integer, p_person_id integer)
+returns text
+language plpgsql
+set search_path = public, private
+as $$
+declare
+  v_stage    text;
+  v_eng      boolean;
+  v_draft    text;
+  v_next     text;
+begin
+  select ncr_stage, ncr_engineering_required, ncr_draft_data into v_stage, v_eng, v_draft
+  from ncr where ncr_id = p_ncr_id for update;
+  if not found then
+    perform private.ncr_fail('This NCR no longer exists. Close the form and reload the list.');
+  end if;
+  if v_draft is not null and btrim(v_draft) <> '' then
+    perform private.ncr_fail('Submit this draft first. Submitting sends it on.');
+  end if;
+  if v_stage in ('qualityFinalReview', 'closed') then
+    perform private.ncr_fail(format('This NCR is with %s. There is no next department to send it to.',
+      private.ncr_stage_label(v_stage)));
+  end if;
+  if not private.ncr_may_edit(p_person_id, v_stage, v_stage) then
+    perform private.ncr_fail(format('This NCR is with %s, so only %s can send it on.',
+      private.ncr_stage_label(v_stage), private.ncr_stage_role(v_stage)));
+  end if;
+  if v_stage = 'engineering' and not exists (select 1 from engineering where ncr_id = p_ncr_id) then
+    perform private.ncr_fail('Complete and save the Engineering Disposition section before sending this NCR on.', 'engineering');
+  end if;
+
+  v_next := case v_stage
+    when 'quality' then case when v_eng then 'engineering' else 'operations' end
+    when 'engineering' then 'operations'
+    when 'operations' then 'procurement'
+    when 'procurement' then 'qualityFinalReview'
+  end;
+
+  update ncr set ncr_stage = v_next where ncr_id = p_ncr_id;
+  -- Every audit row points at exactly one section row; the QA row stands for the whole NCR.
+  insert into audit (ncr_id, audit_person_id, audit_action, qa_id)
+  values (p_ncr_id, p_person_id, 'Sent to ' || private.ncr_stage_label(v_next),
+          (select qa_id from qa where ncr_id = p_ncr_id));
+  return v_next;
 end $$;
 
 -- The next free NCR number for this year, e.g. 2026-001.
@@ -477,9 +700,13 @@ declare
   v_qa        integer;
   v_closed    timestamptz;
   v_draft     text;
+  v_eng       boolean := nullif(p->>'engineering_required', '')::boolean;
 begin
   if v_by is null then
     perform private.ncr_fail('Your account is not loaded yet. Reload the page and try again.');
+  end if;
+  if coalesce(private.ncr_person_role(v_by), '') not in ('Quality', 'Administrator') then
+    perform private.ncr_fail('Only Quality can raise an NCR.');
   end if;
   if v_defective > v_ordered then
     perform private.ncr_fail(
@@ -508,12 +735,14 @@ begin
     end if;
     update ncr
     set ncr_status_id = v_status, so_line_item_id = v_so_line, ncr_closed_at = v_closed,
-        ncr_created_at = now(), ncr_draft_data = null, ncr_draft_step = null
+        ncr_created_at = now(), ncr_draft_data = null, ncr_draft_step = null,
+        ncr_engineering_required = v_eng
     where ncr_id = v_ncr_id
     returning ncr_number into v_number;
   else
-    insert into ncr (ncr_number, ncr_status_id, so_line_item_id, ncr_closed_at, ncr_created_by_person_id)
-    values (v_number, v_status, v_so_line, v_closed, v_by)
+    insert into ncr (ncr_number, ncr_status_id, so_line_item_id, ncr_closed_at, ncr_created_by_person_id,
+                     ncr_engineering_required)
+    values (v_number, v_status, v_so_line, v_closed, v_by, v_eng)
     returning ncr_id into v_ncr_id;
   end if;
 
@@ -529,6 +758,11 @@ begin
 
   insert into audit (ncr_id, audit_person_id, audit_action, qa_id)
   values (v_ncr_id, v_by, 'Submitted', v_qa);
+
+  -- Submitting is Quality's handoff: the NCR goes straight on to the next department.
+  if v_closed is null then
+    perform public.advance_ncr_stage(v_ncr_id, v_by);
+  end if;
 
   return jsonb_build_object('ncr_id', v_ncr_id, 'ncr_number', v_number);
 end $$;
@@ -553,17 +787,14 @@ declare
   v_old_closed timestamptz;
   v_draft      text;
   v_number     text;
+  v_stage      text;
+  v_qa_edit    boolean;
 begin
   if v_by is null then
     perform private.ncr_fail('Your account is not loaded yet. Reload the page and try again.');
   end if;
-  if v_defective > v_ordered then
-    perform private.ncr_fail(
-      format('The quantity defective (%s) cannot be more than the quantity ordered (%s).', v_defective, v_ordered),
-      'qtyDefective');
-  end if;
 
-  select ncr_draft_data, ncr_closed_at, ncr_number into v_draft, v_old_closed, v_number
+  select ncr_draft_data, ncr_closed_at, ncr_number, ncr_stage into v_draft, v_old_closed, v_number, v_stage
   from ncr where ncr_id = v_ncr_id for update;
   if not found then
     perform private.ncr_fail('This NCR no longer exists. Close the form and reload the list.');
@@ -572,36 +803,54 @@ begin
     perform private.ncr_fail('This NCR is still a draft. Continue it from the list instead.');
   end if;
 
-  select ncr_process_applicable_id into v_process
-  from ncr_process_applicable
-  where lower(btrim(ncr_process_applicable_label)) = lower(btrim(p->>'process_label'));
-  if v_process is null then
-    perform private.ncr_fail('Choose which process this report covers.', 'processType');
-  end if;
+  -- Quality's own sections (process, item, defect, pictures, inspector) only
+  -- change while the NCR is still with Quality, or for an Administrator.
+  v_qa_edit := private.ncr_may_edit(v_by, v_stage, 'quality');
 
-  v_closed    := case when private.ncr_status_is_closed(v_status) then coalesce(v_old_closed, now()) end;
-  v_inspector := private.ncr_resolve_inspector(p);
-  v_so_line   := private.ncr_resolve_chain(p);
+  v_closed := case when private.ncr_status_is_closed(v_status) then coalesce(v_old_closed, now()) end;
+  update ncr set ncr_status_id = v_status, ncr_closed_at = v_closed where ncr_id = v_ncr_id;
 
-  update ncr
-  set ncr_status_id = v_status, so_line_item_id = v_so_line, ncr_closed_at = v_closed
-  where ncr_id = v_ncr_id;
+  if v_qa_edit then
+    if v_defective > v_ordered then
+      perform private.ncr_fail(
+        format('The quantity defective (%s) cannot be more than the quantity ordered (%s).', v_defective, v_ordered),
+        'qtyDefective');
+    end if;
+    select ncr_process_applicable_id into v_process
+    from ncr_process_applicable
+    where lower(btrim(ncr_process_applicable_label)) = lower(btrim(p->>'process_label'));
+    if v_process is null then
+      perform private.ncr_fail('Choose which process this report covers.', 'processType');
+    end if;
 
-  update qa
-  set qa_defect_desc = btrim(p->>'defect_description'),
-      qa_quantity_defective = v_defective,
-      qa_is_non_conforming = (p->>'is_non_conforming')::boolean,
-      ncr_process_applicable_id = v_process,
-      qa_rep_person_id = v_inspector
-  where ncr_id = v_ncr_id
-  returning qa_id into v_qa;
-  if v_qa is null then
-    perform private.ncr_fail('The QA section of this NCR is missing, so it cannot be edited.');
+    v_inspector := private.ncr_resolve_inspector(p);
+    v_so_line   := private.ncr_resolve_chain(p);
+
+    update ncr
+    set so_line_item_id = v_so_line,
+        ncr_engineering_required = coalesce(nullif(p->>'engineering_required', '')::boolean, ncr_engineering_required)
+    where ncr_id = v_ncr_id;
+
+    update qa
+    set qa_defect_desc = btrim(p->>'defect_description'),
+        qa_quantity_defective = v_defective,
+        qa_is_non_conforming = (p->>'is_non_conforming')::boolean,
+        ncr_process_applicable_id = v_process,
+        qa_rep_person_id = v_inspector
+    where ncr_id = v_ncr_id
+    returning qa_id into v_qa;
+    if v_qa is null then
+      perform private.ncr_fail('The QA section of this NCR is missing, so it cannot be edited.');
+    end if;
+  else
+    select qa_id into v_qa from qa where ncr_id = v_ncr_id;
   end if;
 
   perform private.ncr_sync_workflow(p, v_ncr_id, v_by);
 
-  perform private.ncr_sync_children(p, v_ncr_id, v_inspector);
+  if v_qa_edit then
+    perform private.ncr_sync_children(p, v_ncr_id, v_inspector);
+  end if;
 
   insert into audit (ncr_id, audit_person_id, audit_action, qa_id)
   values (v_ncr_id, v_by, 'Edited', v_qa);
@@ -620,8 +869,8 @@ begin
   if not found then
     perform private.ncr_fail('This NCR no longer exists. Close the form and reload the list.');
   end if;
-  insert into audit (ncr_id, audit_person_id, audit_action)
-  values (p_ncr_id, p_person_id, 'Restored');
+  insert into audit (ncr_id, audit_person_id, audit_action, qa_id)
+  values (p_ncr_id, p_person_id, 'Restored', (select qa_id from qa where ncr_id = p_ncr_id));
 end $$;
 
 -- ---------------------------------------------------------------------
@@ -653,7 +902,9 @@ select
   pa.ncr_process_applicable_label                      as process_label,
   (eng.engineering_id is not null)                     as has_engineering,
   (pur.purchasing_id is not null)                      as has_purchasing,
-  disp.ncr_disposition_label                           as disposition_label
+  disp.ncr_disposition_label                           as disposition_label,
+  n.ncr_stage,
+  n.ncr_engineering_required
 from ncr n
 join ncr_status s on s.ncr_status_id = n.ncr_status_id
 cross join lateral (

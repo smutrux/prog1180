@@ -14,6 +14,7 @@ import { FaSyncAlt } from "react-icons/fa";
 import Button from "./button";
 import { NcrDetailsModal, NcrModal } from "./ncrModal";
 import { useCurrentUser } from "./currentUser";
+import { STAGE_LABEL, stageOf } from "./ncrForm/formPermissions";
 import { notifyError, notifyLoading, notifySuccess } from "./toast";
 
 export type NcrShow = "all" | "archived";
@@ -36,6 +37,8 @@ interface NcrRow {
 	qtyDefective: string;
 	defect: string;
 	status: string;
+	/** The department the NCR is with, or "" for drafts and closed NCRs. */
+	withDept: string;
 }
 
 interface Filters {
@@ -106,6 +109,7 @@ function draftRow(r: NcrListRow): NcrRow {
 		qtyDefective: str("defect", "qtyDefective") || "-",
 		defect: str("defect", "defectDescription") || "-",
 		status: STATUS_DRAFT_LABEL,
+		withDept: "",
 	};
 }
 
@@ -128,6 +132,10 @@ function toRow(r: NcrListRow): NcrRow {
 		qtyDefective: num(r.quantity_defective),
 		defect: r.defect_description || "-",
 		status: r.status_label,
+		withDept:
+			r.ncr_stage && r.ncr_stage !== "closed" && !isArchived(r.status_label)
+				? STAGE_LABEL[stageOf(r.ncr_stage)]
+				: "",
 	};
 }
 
@@ -664,6 +672,9 @@ const Ncrs = ({
 											<span className="ncrs-dot" aria-hidden="true" />
 											{n.status || "-"}
 										</span>
+										{n.withDept && (
+											<span className="ncrs-with">With {n.withDept}</span>
+										)}
 									</span>
 									{editable && !isArchived(n.status) && (
 										<span
@@ -1021,6 +1032,14 @@ const Ncrs = ({
 					font-size: 0.875rem;
 					font-weight: 500;
 					overflow-wrap: normal;
+				}
+
+				.ncrs-with {
+					display: block;
+					margin-top: 4px;
+					font-size: 0.75rem;
+					color: var(--text);
+					opacity: 0.75;
 				}
 
 				.ncrs-dot {

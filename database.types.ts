@@ -281,6 +281,8 @@ export type Database = {
           ncr_draft_step: string | null
           ncr_id: number
           ncr_is_reinspectable: boolean
+          ncr_engineering_required: boolean | null
+          ncr_stage: string
           ncr_number: string
           ncr_status_id: number
           so_line_item_id: number | null
@@ -293,6 +295,8 @@ export type Database = {
           ncr_draft_step?: string | null
           ncr_id?: never
           ncr_is_reinspectable?: boolean
+          ncr_engineering_required?: boolean | null
+          ncr_stage?: string
           ncr_number: string
           ncr_status_id: number
           so_line_item_id?: number | null
@@ -305,6 +309,8 @@ export type Database = {
           ncr_draft_step?: string | null
           ncr_id?: never
           ncr_is_reinspectable?: boolean
+          ncr_engineering_required?: boolean | null
+          ncr_stage?: string
           ncr_number?: string
           ncr_status_id?: number
           so_line_item_id?: number | null
@@ -960,6 +966,8 @@ export type Database = {
           ncr_draft_step: string | null
           ncr_id: number | null
           ncr_is_reinspectable: boolean | null
+          ncr_engineering_required: boolean | null
+          ncr_stage: string | null
           ncr_number: string | null
           ncr_status_id: number | null
           process_label: string | null
@@ -982,6 +990,10 @@ export type Database = {
       }
     }
     Functions: {
+      advance_ncr_stage: {
+        Args: { p_ncr_id: number; p_person_id: number }
+        Returns: string
+      }
       next_ncr_number: { Args: never; Returns: string }
       restore_ncr: {
         Args: { p_ncr_id: number; p_person_id: number; p_status_id: number }
