@@ -35,9 +35,9 @@ export default function QualityFinalReviewSection({
 			/>
 			<ChoiceGroup
 				id="qualityAcceptanceConfirmed"
-				legend="Final acceptance confirmation"
+				legend="Re-inspected acceptable?"
 				required
-				helpText="Choose Yes if the item is accepted after the final review."
+				helpText="Choose Yes if the item is accepted after re-inspection."
 				error={errors.qualityAcceptanceConfirmed}
 			>
 				<Input
@@ -61,6 +61,42 @@ export default function QualityFinalReviewSection({
 					onChange={() => update({ acceptanceConfirmed: "no" })}
 				/>
 			</ChoiceGroup>
+			{values.acceptanceConfirmed === "no" && (
+				<Input
+					type={Input.TEXT}
+					name="qualityNewNcrNumber"
+					label="New NCR number"
+					value={values.newNcrNumber}
+					maxLength={50}
+					autoComplete="off"
+					placeholder="e.g. 2026-0042"
+					helpText="Not acceptable: record the NCR raised for the rejected items."
+					required
+					error={errors.qualityNewNcrNumber}
+					onChange={text("newNcrNumber")}
+				/>
+			)}
+			<Input
+				type={Input.TEXT}
+				name="qualityReinspectorName"
+				label="Inspector's name (optional)"
+				value={values.reinspectorName}
+				maxLength={100}
+				autoComplete="name"
+				placeholder="Who re-inspected the item"
+				error={errors.qualityReinspectorName}
+				onChange={text("reinspectorName")}
+			/>
+			<Input
+				type={Input.TEXT}
+				name="qualityReinspectionDate"
+				label="Re-inspection date (optional)"
+				value={values.reinspectionDate}
+				maxLength={10}
+				placeholder="YYYY-MM-DD"
+				error={errors.qualityReinspectionDate}
+				onChange={text("reinspectionDate")}
+			/>
 		</>
 	);
 }

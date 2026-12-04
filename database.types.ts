@@ -505,6 +505,9 @@ export type Database = {
         Row: {
           ncr_id: number
           quality_closed_by: string
+          quality_new_ncr_number: string | null
+          quality_reinspection_date: string | null
+          quality_reinspector_name: string
           quality_date_closed: string | null
           quality_final_acceptance_confirmed: boolean | null
           quality_final_comments: string
@@ -515,6 +518,9 @@ export type Database = {
         Insert: {
           ncr_id: number
           quality_closed_by?: string
+          quality_new_ncr_number?: string | null
+          quality_reinspection_date?: string | null
+          quality_reinspector_name?: string
           quality_date_closed?: string | null
           quality_final_acceptance_confirmed?: boolean | null
           quality_final_comments?: string
@@ -525,6 +531,9 @@ export type Database = {
         Update: {
           ncr_id?: number
           quality_closed_by?: string
+          quality_new_ncr_number?: string | null
+          quality_reinspection_date?: string | null
+          quality_reinspector_name?: string
           quality_date_closed?: string | null
           quality_final_acceptance_confirmed?: boolean | null
           quality_final_comments?: string

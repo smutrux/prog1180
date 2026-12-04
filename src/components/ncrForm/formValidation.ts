@@ -234,6 +234,20 @@ export function validate(
 				e.qualityAcceptanceConfirmed =
 					"Confirm Yes or No for final acceptance.";
 			}
+			{
+				const q = v.qualityFinalReview;
+				if (q.acceptanceConfirmed === "no") {
+					if (!q.newNcrNumber.trim())
+						e.qualityNewNcrNumber =
+							"Enter the new NCR number raised for the rejected items.";
+					else if (q.newNcrNumber.trim().length > 50)
+						e.qualityNewNcrNumber = "Use 50 characters or fewer.";
+				}
+				if (q.reinspectorName.trim().length > 100)
+					e.qualityReinspectorName = "Use 100 characters or fewer.";
+				if (q.reinspectionDate && !validDate(q.reinspectionDate))
+					e.qualityReinspectionDate = "Enter a real date as YYYY-MM-DD.";
+			}
 			break;
 		case "evidence": {
 			v.evidence.links.forEach((link, i) => {

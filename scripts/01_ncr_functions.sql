@@ -359,6 +359,7 @@ begin
     insert into ncr_quality_final_review (
       ncr_id, quality_final_inspection_result, quality_final_comments,
       quality_final_acceptance_confirmed, quality_date_closed, quality_closed_by,
+      quality_new_ncr_number, quality_reinspector_name, quality_reinspection_date,
       updated_by_person_id
     )
     values (
@@ -374,6 +375,9 @@ begin
       end,
       nullif(p_data->>'dateClosed', '')::date,
       coalesce(p_data->>'closedBy', ''),
+      nullif(btrim(p_data->>'newNcrNumber'), ''),
+      coalesce(btrim(p_data->>'reinspectorName'), ''),
+      nullif(p_data->>'reinspectionDate', '')::date,
       p_person_id
     )
     on conflict (ncr_id) do update set
@@ -382,6 +386,9 @@ begin
       quality_final_acceptance_confirmed = excluded.quality_final_acceptance_confirmed,
       quality_date_closed = excluded.quality_date_closed,
       quality_closed_by = excluded.quality_closed_by,
+      quality_new_ncr_number = excluded.quality_new_ncr_number,
+      quality_reinspector_name = excluded.quality_reinspector_name,
+      quality_reinspection_date = excluded.quality_reinspection_date,
       updated_by_person_id = excluded.updated_by_person_id,
       updated_at = now();
   else
