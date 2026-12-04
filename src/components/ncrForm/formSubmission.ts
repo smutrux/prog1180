@@ -264,6 +264,9 @@ export function reviewGroups(
 							? "No"
 							: "",
 				],
+				["New NCR number", v.qualityFinalReview.newNcrNumber],
+				["Re-inspected by", v.qualityFinalReview.reinspectorName],
+				["Re-inspection date", v.qualityFinalReview.reinspectionDate],
 				["Quality review date", v.qualityFinalReview.dateClosed],
 				["Quality reviewer", v.qualityFinalReview.closedBy],
 			],
@@ -355,6 +358,13 @@ export function buildSubmission(
 			: null,
 		qualityDateClosed: v.qualityFinalReview.dateClosed,
 		qualityClosedBy: v.qualityFinalReview.closedBy.trim(),
+		// A new NCR number only goes with "not acceptable"; the database rejects it otherwise.
+		qualityNewNcrNumber:
+			v.qualityFinalReview.acceptanceConfirmed === "no"
+				? v.qualityFinalReview.newNcrNumber.trim()
+				: "",
+		qualityReinspectorName: v.qualityFinalReview.reinspectorName.trim(),
+		qualityReinspectionDate: v.qualityFinalReview.reinspectionDate,
 		inspector,
 		files,
 		links: v.evidence.links.map((x) => x.trim()).filter(Boolean),

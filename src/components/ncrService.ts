@@ -394,6 +394,9 @@ export interface NcrEditData {
 	qualityFinalAcceptanceConfirmed: boolean | null;
 	qualityDateClosed: string;
 	qualityClosedBy: string;
+	qualityNewNcrNumber: string;
+	qualityReinspectorName: string;
+	qualityReinspectionDate: string;
 	inspector: { personId: number; first: string; middle: string; last: string };
 	links: string[];
 	existingFiles: string[];
@@ -485,6 +488,9 @@ export async function loadNcrForEdit(rec: Pick<NcrRecord, "ncr_id">): Promise<Nc
 		quality_final_acceptance_confirmed: boolean | null;
 		quality_date_closed: string | null;
 		quality_closed_by: string | null;
+		quality_new_ncr_number: string | null;
+		quality_reinspector_name: string | null;
+		quality_reinspection_date: string | null;
 	} | null;
 
 	const qa = row.qa;
@@ -560,6 +566,9 @@ export async function loadNcrForEdit(rec: Pick<NcrRecord, "ncr_id">): Promise<Nc
 		qualityFinalAcceptanceConfirmed: quality?.quality_final_acceptance_confirmed ?? null,
 		qualityDateClosed: quality?.quality_date_closed ?? row.ncr_closed_at ?? "",
 		qualityClosedBy: quality?.quality_closed_by ?? "",
+		qualityNewNcrNumber: quality?.quality_new_ncr_number ?? "",
+		qualityReinspectorName: quality?.quality_reinspector_name ?? "",
+		qualityReinspectionDate: quality?.quality_reinspection_date ?? "",
 		inspector: {
 			personId: person?.person_id ?? 0,
 			first: (person?.person_first_name ?? "").trim(),
@@ -638,6 +647,9 @@ export interface NcrSubmission {
 	qualityFinalAcceptanceConfirmed: boolean | null;
 	qualityDateClosed: string;
 	qualityClosedBy: string;
+	qualityNewNcrNumber: string;
+	qualityReinspectorName: string;
+	qualityReinspectionDate: string;
 	inspector:
 		| { kind: "existing"; personId: number }
 		| { kind: "new"; first: string; middle: string; last: string };
@@ -689,6 +701,9 @@ function payload(s: NcrSubmission, ncrId: number | null) {
 			acceptanceConfirmed: s.qualityFinalAcceptanceConfirmed,
 			dateClosed: s.qualityDateClosed,
 			closedBy: s.qualityClosedBy,
+			newNcrNumber: s.qualityNewNcrNumber,
+			reinspectorName: s.qualityReinspectorName,
+			reinspectionDate: s.qualityReinspectionDate,
 		},
 		inspector:
 			s.inspector.kind === "existing"

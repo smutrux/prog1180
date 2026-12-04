@@ -84,6 +84,11 @@ export interface FormValues {
 		acceptanceConfirmed: YesNo;
 		dateClosed: string;
 		closedBy: string;
+		/** Only when the re-inspection was not acceptable: the NCR raised in its place. */
+		newNcrNumber: string;
+		reinspectorName: string;
+		/** YYYY-MM-DD, or empty. */
+		reinspectionDate: string;
 	};
 	evidence: { links: string[]; fileNames: string[] };
 	inspector: {
@@ -250,6 +255,9 @@ export const makeDefaults = (ncrNumber: string): FormValues => ({
 		acceptanceConfirmed: "",
 		dateClosed: "",
 		closedBy: "",
+		newNcrNumber: "",
+		reinspectorName: "",
+		reinspectionDate: "",
 	},
 	evidence: { links: [""], fileNames: [] },
 	inspector: {
@@ -378,6 +386,9 @@ export function toFormValues(ed: NcrEditData): FormValues {
 						: "no",
 			dateClosed: dateForInput(ed.qualityDateClosed),
 			closedBy: ed.qualityClosedBy ?? "",
+			newNcrNumber: ed.qualityNewNcrNumber ?? "",
+			reinspectorName: ed.qualityReinspectorName ?? "",
+			reinspectionDate: dateForInput(ed.qualityReinspectionDate),
 		},
 		evidence: { links: ed.links.length ? ed.links : [""], fileNames: [] },
 		inspector: {
