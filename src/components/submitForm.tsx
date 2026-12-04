@@ -203,7 +203,8 @@ export default function NcrForm({
 				setStep(
 					Math.min(
 						Math.max(parsed?.step ?? 0, 0),
-						sectionsFor(merged.defect.engineeringRequired === "yes").length - 1,
+						sectionsFor(merged.defect.engineeringRequired === "yes", "quality")
+							.length - 1,
 					),
 				);
 				setStatus(
@@ -230,7 +231,16 @@ export default function NcrForm({
 			setSaved(d.saved);
 			setHasDraft(d.any);
 			setDirtyIds(new Set());
-			setStep(d.step);
+			// Later departments' sections are hidden until the NCR reaches them (#109).
+			setStep(
+				Math.min(
+					d.step,
+					sectionsFor(
+						d.values.defect.engineeringRequired === "yes",
+						stageOf(ed ? ed.stage : "quality"),
+					).length - 1,
+				),
+			);
 			if (d.any)
 				setStatus(
 					"Your saved sections were restored. You are on the first section that is not saved yet.",
@@ -505,7 +515,7 @@ export default function NcrForm({
 	}
 
 	async function saveAndContinue() {
-		const sections = sectionsFor(values.defect.engineeringRequired === "yes");
+		const sections = sectionsFor(values.defect.engineeringRequired === "yes", stage);
 		const current = sections[step];
 		if (!current || current.id === "review") return;
 		const id = current.id;
@@ -603,7 +613,7 @@ export default function NcrForm({
 	 */
 	async function submit(handoff = false) {
 		if (submitting) return;
-		const sections = sectionsFor(values.defect.engineeringRequired === "yes");
+		const sections = sectionsFor(values.defect.engineeringRequired === "yes", stage);
 		for (let i = 0; i < sections.length; i++) {
 			const section = sections[i];
 			if (section.id === "review") continue;
@@ -745,7 +755,7 @@ export default function NcrForm({
 	}
 
 	const p = values.process;
-	const sections = sectionsFor(values.defect.engineeringRequired === "yes");
+	const sections = sectionsFor(values.defect.engineeringRequired === "yes", stage);
 	const reviewStep = sections.length - 1;
 	const current = sections[step];
 	const errorKeys = Object.keys(errors);
@@ -1043,6 +1053,7 @@ export default function NcrForm({
 							files,
 							lookups,
 							editData?.existingFiles ?? [],
+							sections.map((s) => s.id).filter((id) => id !== "review") as SectionId[],
 						)}
 						saved={saved}
 						onChange={(id) =>
