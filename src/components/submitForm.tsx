@@ -203,7 +203,7 @@ export default function NcrForm({
 				setStep(
 					Math.min(
 						Math.max(parsed?.step ?? 0, 0),
-						sectionsFor(merged.defect.engineeringRequired === "yes", "quality")
+						sectionsFor(merged, "quality")
 							.length - 1,
 					),
 				);
@@ -235,10 +235,8 @@ export default function NcrForm({
 			setStep(
 				Math.min(
 					d.step,
-					sectionsFor(
-						d.values.defect.engineeringRequired === "yes",
-						stageOf(ed ? ed.stage : "quality"),
-					).length - 1,
+					sectionsFor(d.values, stageOf(ed ? ed.stage : "quality")).length -
+						1,
 				),
 			);
 			if (d.any)
@@ -515,7 +513,7 @@ export default function NcrForm({
 	}
 
 	async function saveAndContinue() {
-		const sections = sectionsFor(values.defect.engineeringRequired === "yes", stage);
+		const sections = sectionsFor(values, stage);
 		const current = sections[step];
 		if (!current || current.id === "review") return;
 		const id = current.id;
@@ -613,7 +611,7 @@ export default function NcrForm({
 	 */
 	async function submit(handoff = false) {
 		if (submitting) return;
-		const sections = sectionsFor(values.defect.engineeringRequired === "yes", stage);
+		const sections = sectionsFor(values, stage);
 		for (let i = 0; i < sections.length; i++) {
 			const section = sections[i];
 			if (section.id === "review") continue;
@@ -665,7 +663,7 @@ export default function NcrForm({
 					? await updateNcr(editData, submission, setStatus)
 					: await submitNcr(submission, setStatus, draftIdRef.current);
 			// A new NCR is sent on by the database as part of the submit.
-			let newStage = edit ? null : nextStage("quality", submission.engineeringRequired);
+			let newStage = edit ? null : nextStage("quality", submission.engineeringRequired, false);
 			if (handoff && edit && editData && personId !== null) {
 				setStatus("Sending the NCR on...");
 				try {
@@ -755,7 +753,7 @@ export default function NcrForm({
 	}
 
 	const p = values.process;
-	const sections = sectionsFor(values.defect.engineeringRequired === "yes", stage);
+	const sections = sectionsFor(values, stage);
 	const reviewStep = sections.length - 1;
 	const current = sections[step];
 	const errorKeys = Object.keys(errors);
@@ -826,10 +824,11 @@ export default function NcrForm({
 
 	const currentEditable = current.id === "review" || canEdit(current.id);
 	const engineeringRequired = values.defect.engineeringRequired === "yes";
+	const procurementRequired = values.operations.procurementRequired === "yes";
 	/** Where the NCR goes when this person sends it on, or null when they cannot. */
 	const handoffTo =
 		edit && !isArchived && ownsStage(roles, stage)
-			? nextStage(stage, engineeringRequired)
+			? nextStage(stage, engineeringRequired, procurementRequired)
 			: null;
 	/** Whether this person can change anything on this NCR now. */
 	const anyEditable = sections.some((s) => s.id !== "review" && canEdit(s.id));
@@ -843,7 +842,7 @@ export default function NcrForm({
 					? "Are you sure?"
 				: edit
 					? "Save changes"
-					: `Submit and send to ${STAGE_LABEL[nextStage("quality", engineeringRequired)!]}`
+					: `Submit and send to ${STAGE_LABEL[nextStage("quality", engineeringRequired, false)!]}`
 			: currentEditable
 				? "Save & Next Section"
 				: "Next";

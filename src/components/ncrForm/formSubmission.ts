@@ -224,6 +224,7 @@ export function reviewGroups(
 					? [["Rework/repair instructions", v.operations.instructions]]
 					: []),
 				["Operations comments", v.operations.comments],
+				["Procurement required", yesNoText(v.operations.procurementRequired)],
 				["Operations representative", v.operations.representative],
 				["Operations date completed", v.operations.dateCompleted],
 			],
@@ -275,6 +276,8 @@ export function reviewGroups(
 	return groups.filter(
 		(group) =>
 			(group.id !== "engineering" || v.defect.engineeringRequired === "yes") &&
+			(group.id !== "procurement" ||
+				v.operations.procurementRequired === "yes") &&
 			(!visible || visible.includes(group.id)),
 	);
 }
@@ -346,6 +349,9 @@ export function buildSubmission(
 			? sanitizeTextbox(v.operations.instructions).trim()
 			: "",
 		operationsComments: v.operations.comments.trim(),
+		procurementRequired: v.operations.procurementRequired
+			? v.operations.procurementRequired === "yes"
+			: null,
 		operationsRepresentative: v.operations.representative.trim(),
 		operationsDateCompleted: v.operations.dateCompleted,
 		procurementDelayCommunication: sanitizeTextbox(

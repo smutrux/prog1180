@@ -77,7 +77,7 @@ export function loadDrafts(
 		values.evidence.links = [""];
 	if (!Array.isArray(values.defect.problemTypeIds))
 		values.defect.problemTypeIds = [];
-	const sections = sectionsFor(values.defect.engineeringRequired === "yes");
+	const sections = sectionsFor(values);
 	const activeIds = sections.flatMap((section) =>
 		section.id === "review" ? [] : [section.id],
 	);

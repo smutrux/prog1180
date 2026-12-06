@@ -51,6 +51,10 @@ export interface NcrListRow extends NcrRecord {
 	disposition_label: string | null;
 	/** Which department the NCR is with (see formPermissions.ts). */
 	ncr_stage: string | null;
+	/** Quality's answer: does the NCR need Engineering? Null until answered. */
+	ncr_engineering_required: boolean | null;
+	/** Operations' answer: does the NCR need Procurement? Null until answered. */
+	ncr_procurement_required: boolean | null;
 }
 
 export interface SupplierOption {
@@ -363,6 +367,8 @@ export interface NcrEditData {
 	isNonconforming: boolean | null;
 	/** Whether Quality said engineering is required (ncr.ncr_engineering_required). True when an engineering row exists. */
 	engineeringRequired: boolean | null;
+	/** Whether Operations said procurement is required (ncr.ncr_procurement_required). Null until answered. */
+	procurementRequired: boolean | null;
 	engineeringDisposition: string;
 	engineeringInstructions: string;
 	engineeringDrawingUpdateRequired: boolean | null;
@@ -406,7 +412,7 @@ export interface NcrEditData {
 /** Everything the form and the details window show about one NCR, in one request. */
 const EDIT_SELECT = `
 	ncr_id, ncr_number, ncr_status_id, ncr_created_at, ncr_closed_at, ncr_is_reinspectable,
-	ncr_stage, ncr_engineering_required,
+	ncr_stage, ncr_engineering_required, ncr_procurement_required,
 	qa (
 		qa_defect_desc, qa_quantity_defective, qa_is_non_conforming,
 		ncr_process_applicable ( ncr_process_applicable_label ),
@@ -529,6 +535,7 @@ export async function loadNcrForEdit(rec: Pick<NcrRecord, "ncr_id">): Promise<Nc
 		defectDescription: (qa?.qa_defect_desc ?? "").trim(),
 		isNonconforming: qa?.qa_is_non_conforming ?? null,
 		engineeringRequired: engineering ? true : row.ncr_engineering_required,
+		procurementRequired: row.ncr_procurement_required,
 		engineeringDisposition: (engineering?.ncr_disposition?.ncr_disposition_label ?? "").trim(),
 		engineeringInstructions: engineering?.engineering_disposition_steps ?? "",
 		engineeringDrawingUpdateRequired: engineering?.engineering_is_drawing_update_required ?? null,
@@ -639,6 +646,8 @@ export interface NcrSubmission {
 	operationsDisposition: string;
 	operationsInstructions: string;
 	operationsComments: string;
+	/** Operations' answer to "is procurement required?", or null when unanswered. */
+	procurementRequired: boolean | null;
 	operationsRepresentative: string;
 	operationsDateCompleted: string;
 	procurementDelayCommunication: string;
@@ -689,6 +698,7 @@ function payload(s: NcrSubmission, ncrId: number | null) {
 			disposition: s.operationsDisposition,
 			instructions: s.operationsInstructions,
 			comments: s.operationsComments,
+			procurementRequired: s.procurementRequired,
 			representative: s.operationsRepresentative,
 			dateCompleted: s.operationsDateCompleted,
 		},
