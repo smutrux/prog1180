@@ -13,7 +13,7 @@ export const ROLE = {
  * Which department an NCR is with (ncr.ncr_stage). Only that department, or
  * an Administrator, may change it. In order:
  * quality -> engineering (only when required) -> operations -> procurement
- * -> qualityFinalReview -> closed. The database enforces the same rules
+ * (only when required) -> qualityFinalReview -> closed. The database enforces the same rules
  * (scripts/01_ncr_functions.sql).
  */
 export type NcrStage =
@@ -104,6 +104,7 @@ export const canCreateNcr = (roles: readonly string[]) =>
 export function nextStage(
 	stage: NcrStage,
 	engineeringRequired: boolean,
+	procurementRequired: boolean,
 ): NcrStage | null {
 	switch (stage) {
 		case "quality":
@@ -111,7 +112,7 @@ export function nextStage(
 		case "engineering":
 			return "operations";
 		case "operations":
-			return "procurement";
+			return procurementRequired ? "procurement" : "qualityFinalReview";
 		case "procurement":
 			return "qualityFinalReview";
 		default:

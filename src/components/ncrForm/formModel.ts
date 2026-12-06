@@ -62,6 +62,8 @@ export interface FormValues {
 		disposition: string;
 		instructions: string;
 		comments: string;
+		/** Does the NCR need Procurement next? No sends it straight to Quality's final review. */
+		procurementRequired: YesNo;
 		representative: string;
 		dateCompleted: string;
 	};
@@ -146,22 +148,24 @@ const SECTION_REACHED: Partial<Record<SectionId, NcrStage>> = {
 
 /**
  * The form's sections, in order. Engineering only appears when Quality says
- * it is required. A department's section stays hidden until the NCR has been
- * sent to that department (`stage`), so Quality starts with only its own
- * sections. Leave `stage` out to get every section.
+ * it is required, and Procurement only when Operations says it is required.
+ * A department's section stays hidden until the NCR has been sent to that
+ * department (`stage`), so Quality starts with only its own sections. Leave
+ * `stage` out to get every section.
  */
-export function sectionsFor(
-	engineeringRequired: boolean,
-	stage: NcrStage = "closed",
-) {
-	return allSections(engineeringRequired).filter((section) => {
+export function sectionsFor(v: FormValues, stage: NcrStage = "closed") {
+	const engineeringRequired = v.defect.engineeringRequired === "yes";
+	// An NCR already with Procurement keeps the section even if the answer changed since.
+	const procurementRequired =
+		v.operations.procurementRequired === "yes" || stage === "procurement";
+	return allSections(engineeringRequired, procurementRequired).filter((section) => {
 		const reached =
 			section.id === "review" ? undefined : SECTION_REACHED[section.id];
 		return !reached || stageReached(stage, reached);
 	});
 }
 
-function allSections(engineeringRequired: boolean) {
+function allSections(engineeringRequired: boolean, procurementRequired: boolean) {
 	const sections = [...BASE_SECTIONS];
 	{
 		const reviewIndex = sections.findIndex(
@@ -192,7 +196,7 @@ function allSections(engineeringRequired: boolean) {
 		});
 		workflowIndex++;
 	}
-	{
+	if (procurementRequired) {
 		sections.splice(workflowIndex, 0, {
 			id: "procurement",
 			title: "Procurement",
@@ -234,6 +238,7 @@ export const makeDefaults = (ncrNumber: string): FormValues => ({
 		disposition: "",
 		instructions: "",
 		comments: "",
+		procurementRequired: "",
 		representative: "",
 		dateCompleted: "",
 	},
@@ -360,6 +365,7 @@ export function toFormValues(ed: NcrEditData): FormValues {
 			disposition: ed.operationsDisposition ?? "",
 			instructions: ed.operationsInstructions ?? "",
 			comments: ed.operationsComments ?? "",
+			procurementRequired: yesNoOf(ed.procurementRequired),
 			representative: ed.operationsRepresentative ?? "",
 			dateCompleted: dateForInput(ed.operationsDateCompleted),
 		},
@@ -442,6 +448,7 @@ export function todayLocal() {
 const YES_NO_KEYS = new Set([
 	"isNonconforming",
 	"engineeringRequired",
+	"procurementRequired",
 	"engineeringDrawingUpdate",
 	"engineeringNotification",
 	"qualityAcceptanceConfirmed",

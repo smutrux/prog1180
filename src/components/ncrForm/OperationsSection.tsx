@@ -4,6 +4,7 @@ import {
 } from "../ncrConstraints";
 import Input from "../input";
 import type { FormLookups } from "../ncrService";
+import YesNoField from "./YesNoField";
 import { countHelp, type ChangeEvt, type SectionProps } from "./formModel";
 
 interface OperationsSectionProps extends SectionProps<"operations"> {
@@ -70,6 +71,13 @@ export default function OperationsSection({
 				helpText={countHelp(values.comments.length)}
 				error={errors.operationsComments}
 				onChange={text("comments")}
+			/>
+			<YesNoField
+				id="procurementRequired"
+				legend="Is procurement required?"
+				value={values.procurementRequired}
+				error={errors.procurementRequired}
+				onChange={(next) => update({ procurementRequired: next })}
 			/>
 		</>
 	);

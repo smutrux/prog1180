@@ -63,7 +63,7 @@ create table if not exists public.ncr_quality_final_review (
 
 -- Handoff (issue #94): every NCR is with one department at a time, and only
 -- that department (or an Administrator) may change it. The stages, in order:
---   quality -> engineering (only when required) -> operations -> procurement
+--   quality -> engineering (only when required) -> operations -> procurement (only when required)
 --   -> qualityFinalReview -> closed
 -- The first run adds the columns and works out the stage of existing NCRs.
 do $$
@@ -107,6 +107,14 @@ update public.ncr n set ncr_engineering_required = false
 where n.ncr_engineering_required is null
   and n.ncr_stage not in ('quality', 'engineering')
   and not exists (select 1 from public.engineering e where e.ncr_id = n.ncr_id);
+
+-- Operations decides whether the NCR needs Procurement, like Quality decides
+-- for Engineering. Null = not answered yet. Safe to re-run.
+alter table public.ncr add column if not exists ncr_procurement_required boolean;
+-- NCRs already sent to Procurement or past it went through Procurement under the old flow.
+update public.ncr set ncr_procurement_required = true
+where ncr_procurement_required is null
+  and ncr_stage in ('procurement', 'qualityFinalReview', 'closed');
 
 -- ---------------------------------------------------------------------
 -- 1. Private helpers (not exposed through the API)
@@ -515,6 +523,17 @@ begin
       operations_date_completed = excluded.operations_date_completed,
       updated_by_person_id = excluded.updated_by_person_id,
       updated_at = now();
+    -- Operations' "is procurement required?" answer. A missing answer keeps the stored one.
+    update ncr
+    set ncr_procurement_required = coalesce(
+      case
+        when jsonb_typeof(p_data->'procurementRequired') = 'boolean'
+          then (p_data->>'procurementRequired')::boolean
+        when lower(p_data->>'procurementRequired') = 'yes' then true
+        when lower(p_data->>'procurementRequired') = 'no' then false
+      end,
+      ncr_procurement_required)
+    where ncr_id = p_ncr_id;
   elsif p_section = 'procurement' then
     insert into ncr_procurement (
       ncr_id, procurement_delay_communication, updated_by_person_id
@@ -603,7 +622,9 @@ end $$;
 -- Hands an NCR to the next department. Only the department it is with now
 -- (or an Administrator) may do this. Returns the new stage.
 --   quality -> engineering when engineering is required, else operations
---   engineering -> operations -> procurement -> qualityFinalReview
+--   engineering -> operations
+--   operations -> procurement when procurement is required, else qualityFinalReview
+--   procurement -> qualityFinalReview
 -- The final review ends by closing the NCR (Archive), not by a handoff.
 create or replace function public.advance_ncr_stage(p_ncr_id integer, p_person_id integer)
 returns text
@@ -613,10 +634,12 @@ as $$
 declare
   v_stage    text;
   v_eng      boolean;
+  v_proc     boolean;
   v_draft    text;
   v_next     text;
 begin
-  select ncr_stage, ncr_engineering_required, ncr_draft_data into v_stage, v_eng, v_draft
+  select ncr_stage, ncr_engineering_required, ncr_procurement_required, ncr_draft_data
+  into v_stage, v_eng, v_proc, v_draft
   from ncr where ncr_id = p_ncr_id for update;
   if not found then
     perform private.ncr_fail('This NCR no longer exists. Close the form and reload the list.');
@@ -636,10 +659,14 @@ begin
     perform private.ncr_fail('Complete and save the Engineering Disposition section before sending this NCR on.', 'engineering');
   end if;
 
+  if v_stage = 'operations' and v_proc is null then
+    perform private.ncr_fail('Answer "Is procurement required?" in the Operations Disposition section before sending this NCR on.', 'procurementRequired');
+  end if;
+
   v_next := case v_stage
     when 'quality' then case when v_eng then 'engineering' else 'operations' end
     when 'engineering' then 'operations'
-    when 'operations' then 'procurement'
+    when 'operations' then case when v_proc then 'procurement' else 'qualityFinalReview' end
     when 'procurement' then 'qualityFinalReview'
   end;
 
@@ -919,7 +946,8 @@ select
   (pur.purchasing_id is not null)                      as has_purchasing,
   disp.ncr_disposition_label                           as disposition_label,
   n.ncr_stage,
-  n.ncr_engineering_required
+  n.ncr_engineering_required,
+  n.ncr_procurement_required
 from ncr n
 join ncr_status s on s.ncr_status_id = n.ncr_status_id
 cross join lateral (

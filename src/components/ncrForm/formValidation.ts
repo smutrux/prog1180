@@ -208,6 +208,8 @@ export function validate(
 				);
 			}
 			validateDepartmentTextbox("operationsComments", v.operations.comments);
+			if (!v.operations.procurementRequired)
+				e.procurementRequired = "Choose Yes or No.";
 			break;
 		case "procurement": {
 			const g = v.procurement;

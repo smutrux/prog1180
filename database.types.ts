@@ -282,6 +282,7 @@ export type Database = {
           ncr_id: number
           ncr_is_reinspectable: boolean
           ncr_engineering_required: boolean | null
+          ncr_procurement_required: boolean | null
           ncr_stage: string
           ncr_number: string
           ncr_status_id: number
@@ -296,6 +297,7 @@ export type Database = {
           ncr_id?: never
           ncr_is_reinspectable?: boolean
           ncr_engineering_required?: boolean | null
+          ncr_procurement_required?: boolean | null
           ncr_stage?: string
           ncr_number: string
           ncr_status_id: number
@@ -310,6 +312,7 @@ export type Database = {
           ncr_id?: never
           ncr_is_reinspectable?: boolean
           ncr_engineering_required?: boolean | null
+          ncr_procurement_required?: boolean | null
           ncr_stage?: string
           ncr_number?: string
           ncr_status_id?: number
@@ -976,6 +979,7 @@ export type Database = {
           ncr_id: number | null
           ncr_is_reinspectable: boolean | null
           ncr_engineering_required: boolean | null
+          ncr_procurement_required: boolean | null
           ncr_stage: string | null
           ncr_number: string | null
           ncr_status_id: number | null
