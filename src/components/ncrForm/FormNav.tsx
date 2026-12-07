@@ -29,6 +29,8 @@ function dockShape(stepDistance: number) {
 const GROUPS: {
 	id: string;
 	label: string;
+	/** The name shown above the block, when shorter than the label. */
+	short?: string;
 	color: string;
 	sections: string[];
 }[] = [
@@ -59,12 +61,14 @@ const GROUPS: {
 	{
 		id: "final",
 		label: "Quality final review",
+		short: "Final Review",
 		color: "#e8698a",
 		sections: ["qualityFinalReview"],
 	},
 	{
 		id: "review",
 		label: "Review and submit",
+		short: "Submit",
 		color: "#8a9bb0",
 		sections: ["review"],
 	},
@@ -74,6 +78,7 @@ const GROUPS: {
 function groupSections(sections: readonly { id: string; title: string }[]) {
 	const blocks: {
 		label: string;
+		short: string;
 		color: string;
 		items: { s: { id: string; title: string }; i: number }[];
 	}[] = [];
@@ -83,7 +88,13 @@ function groupSections(sections: readonly { id: string; title: string }[]) {
 			GROUPS[GROUPS.length - 1];
 		const last = blocks[blocks.length - 1];
 		if (last && last.label === g.label) last.items.push({ s, i });
-		else blocks.push({ label: g.label, color: g.color, items: [{ s, i }] });
+		else
+			blocks.push({
+				label: g.label,
+				short: g.short ?? g.label,
+				color: g.color,
+				items: [{ s, i }],
+			});
 	});
 	return blocks;
 }
@@ -179,10 +190,12 @@ export default function FormNav({
 					{groupSections(sections).map((g) => (
 						<li
 							key={g.label}
-							className="dock-group"
-							title={g.label}
+							className={`dock-group${g.items.some(({ i }) => i === step) ? " is-current" : ""}`}
 							style={{ "--group": g.color } as CSSProperties}
 						>
+							<span className="dock-group-label" aria-hidden="true">
+								{g.short}
+							</span>
 							<ol role="list" aria-label={g.label} className="dock-group-list">
 								{g.items.map(({ s, i }) => (
 									<li key={s.id}>
@@ -242,15 +255,42 @@ export default function FormNav({
 				/* One block per department, tinted with its colour. */
 				.dock-group {
 					display: flex;
-					height: 88px;
-					padding: 0 2px 6px;
+					flex-direction: column;
+					align-items: stretch;
+					padding: 6px 8px 6px;
 					background-color: color-mix(in srgb, var(--group) 14%, transparent);
 					border: 1px solid color-mix(in srgb, var(--group) 40%, transparent);
 					border-radius: 0.75rem;
 				}
 
+				/* The block the open section is in stands out. */
+				.dock-group.is-current {
+					background-color: color-mix(in srgb, var(--group) 24%, transparent);
+					border: 2px solid var(--group);
+				}
+
+				/* The department name, written above its bars. */
+				.dock-group-label {
+					font-size: 0.8rem;
+					font-weight: 600;
+					line-height: 1.2;
+					text-align: center;
+					white-space: nowrap;
+					color: color-mix(
+						in srgb,
+						var(--group) 55%,
+						var(--text-h, var(--text))
+					);
+				}
+
+				.dock-group.is-current .dock-group-label {
+					font-weight: 800;
+				}
+
 				.dock-group-list {
 					display: flex;
+					justify-content: center;
+					height: 80px;
 					margin: 0;
 					padding: 0;
 					list-style: none;
