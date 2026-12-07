@@ -137,27 +137,16 @@ export function readOnlyReason(
 }
 
 /**
- * The section this person's role works on, for opening an NCR straight to it (#118).
- * When the NCR is with their department (or they are an Administrator), that is the
- * first section of the current stage. Otherwise it is the last visible section their
- * role fills in (e.g. Engineering opening an NCR that has moved on to Operations).
- * Returns -1 when none of the visible sections belong to their role.
+ * The section for the NCR's current step, for opening an NCR straight to it (#118):
+ * Procurement's section when the NCR is with Procurement, and so on, whoever opens it.
+ * A closed NCR opens on Quality's final review. Returns -1 when that section is not shown.
  */
-export function homeSectionIndex(
-	roles: readonly string[],
+export function currentStepSectionIndex(
 	sections: readonly { id: SectionId | "review" }[],
 	stage: NcrStage,
 ): number {
-	const stageOfSection = (id: SectionId | "review") =>
-		id === "review" ? null : SECTION_STAGE[id];
-	if (stage !== "closed" && ownsStage(roles, stage)) {
-		const i = sections.findIndex((s) => stageOfSection(s.id) === stage);
-		if (i >= 0) return i;
-	}
-	for (let i = sections.length - 1; i >= 0; i--) {
-		const owner = stageOfSection(sections[i].id);
-		const role = owner && STAGE_ROLE[owner];
-		if (role && roles.includes(role)) return i;
-	}
-	return -1;
+	const target: NcrStage = stage === "closed" ? "qualityFinalReview" : stage;
+	return sections.findIndex(
+		(s) => s.id !== "review" && SECTION_STAGE[s.id] === target,
+	);
 }
