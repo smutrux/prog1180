@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+	<meta charset="UTF-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<title>Multi-Part Form Navigation</title>
+	<style>
+		:root {
+			--bar-base-height: 40px;
+			--bar-width: 6px;
+			--bar-gap: 18px;
+			--color-inactive: #666666;
+			--color-active: #000000;
+			--settle-speed: 220ms;
+			--settle-curve: cubic-bezier(0.22, 1, 0.36, 1);
+		}
+
+		* {
+			box-sizing: border-box;
+		}
+
+		body {
+			font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+			background-color: #ffffff;
+			color: #111111;
+			margin: 0;
+			padding: 60px 24px;
+			display: flex;
+			flex-direction: column;
+			align-items: center;
+		}
+
+		.form-wrapper {
+			width: 100%;
+			max-width: 640px;
+		}
+
+		.dock-nav {
+			display: inline-flex;
+			flex-direction: column;
+			align-items: flex-start;
+			user-select: none;
+		}
+
+		/* Track holding the 10 vertical bars */
+		.dock-track {
+			display: flex;
+			align-items: flex-end;
+			height: 76px;
+			padding-top: 16px;
+			cursor: pointer;
+		}
+
+		.dock-item {
+			display: flex;
+			align-items: flex-end;
+			justify-content: center;
+			height: 100%;
+			padding: 0 calc(var(--bar-gap) / 2);
+			background: transparent;
+			border: none;
+			cursor: pointer;
+			outline: none;
+		}
+
+		.dock-item:first-child {
+			padding-left: 0;
+		}
+
+		.dock-item:last-child {
+			padding-right: 0;
+		}
+
+		.dock-item:focus-visible .dock-bar {
+			outline: 2px solid #2563eb;
+			outline-offset: 3px;
+		}
+
+		/* The vertical pill/line */
+		.dock-bar {
+			display: block;
+			width: var(--bar-width);
+			height: var(--bar-base-height);
+			background-color: var(--color-inactive);
+			border-radius: 999px;
+			transform: translateY(0);
+			/* Smooth transition when entering/exiting hover state */
+			transition:
+				height var(--settle-speed) var(--settle-curve),
+				transform var(--settle-speed) var(--settle-curve),
+				background-color 180ms ease;
+			will-change: height, transform;
+		}
+
+		/* Disable height/transform transition during active pointer tracking for 1:1 responsiveness */
+		.dock-track.is-hovering .dock-bar {
+			transition: background-color 180ms ease;
+		}
+
+		/* Active section retains pronounced color in both resting & hover states */
+		.dock-item.is-active .dock-bar {
+			background-color: var(--color-active);
+		}
+
+		/* RESTING STATE: Only active bar is 150% tall, grounded on baseline */
+		.dock-track:not(.is-hovering) .dock-item.is-active .dock-bar {
+			height: calc(var(--bar-base-height) * 1.5);
+			transform: translateY(0);
+		}
+
+		/* Section Title beneath the bars */
+		.dock-title {
+			margin: 14px 0 0 0;
+			font-size: 1.75rem;
+			font-weight: 400;
+			letter-spacing: -0.015em;
+			color: #000000;
+			min-height: 2.2rem;
+		}
+
+		/* Demo Form Sections */
+		.form-sections {
+			margin-top: 32px;
+			padding-top: 24px;
+			border-top: 1px solid #e5e7eb;
+		}
+
+		.form-section {
+			display: none;
+		}
+
+		.form-section.is-visible {
+			display: block;
+			animation: fadeIn 180ms ease-out;
+		}
+
+		.form-section p {
+			color: #4b5563;
+			line-height: 1.5;
+		}
+
+		.form-controls {
+			margin-top: 24px;
+			display: flex;
+			gap: 12px;
+		}
+
+		.btn {
+			padding: 8px 16px;
+			font-size: 0.9rem;
+			border: 1px solid #d1d5db;
+			background: #fff;
+			border-radius: 6px;
+			cursor: pointer;
+		}
+
+		.btn:hover:not(:disabled) {
+			background: #f3f4f6;
+		}
+
+		.btn:disabled {
+			opacity: 0.4;
+			cursor: not-allowed;
+		}
+
+		@keyframes fadeIn {
+			from {
+				opacity: 0;
+				transform: translateY(4px);
+			}
+
+			to {
+				opacity: 1;
+				transform: translateY(0);
+			}
+		}
+	</style>
+</head>
+
+<body>
+
+	<div class="form-wrapper">
+		<!-- Multi-part Form Dock Navigation -->
+		<nav class="dock-nav" aria-label="Form sections">
+			<div class="dock-track" id="dockTrack" role="tablist"></div>
+			<h2 class="dock-title" id="dockTitle" aria-live="polite"></h2>
+		</nav>
+
+		<!-- Demo Form Content -->
+		<main class="form-sections" id="formSections">
+			<div class="form-controls">
+				<button type="button" class="btn" id="prevBtn">Previous</button>
+				<button type="button" class="btn" id="nextBtn">Next</button>
+			</div>
+		</main>
+	</div>
+
+	<script>
+		const SECTIONS = [
+			"1. Process and source",
+			"2. Item",
+			"3. Defect details",
+			"4. Pictures and links",
+			"5. Inspector",
+			"6. Engineering Disposition",
+			"7. Operations Disposition",
+			"8. Procurement",
+			"9. Quality Final Review",
+			"10. Review and submit"
+		];
+
+		const BASE_HEIGHT = 40; // Must match --bar-base-height (px)
+
+		let activeIndex = 0;
+		let pointerX = null; // Current horizontal clientX when hovering
+
+		const dockTrack = document.getElementById("dockTrack");
+		const dockTitle = document.getElementById("dockTitle");
+		const formSectionsContainer = document.getElementById("formSections");
+		const prevBtn = document.getElementById("prevBtn");
+		const nextBtn = document.getElementById("nextBtn");
+
+		// Build bars and demo panels
+		const items = SECTIONS.map((title, index) => {
+			const button = document.createElement("button");
+			button.type = "button";
+			button.className = "dock-item";
+			button.setAttribute("role", "tab");
+			button.setAttribute("aria-label", title);
+			button.dataset.index = index;
+
+			const bar = document.createElement("span");
+			bar.className = "dock-bar";
+			button.appendChild(bar);
+			dockTrack.appendChild(button);
+
+			const sectionEl = document.createElement("section");
+			sectionEl.className = "form-section";
+			sectionEl.innerHTML = `<p>Form fields for <strong>${title}</strong> go here.</p>`;
+			formSectionsContainer.insertBefore(sectionEl, formSectionsContainer.firstChild);
+
+			return { button, bar, sectionEl };
+		});
+
+		/**
+		 * Computes height multiplier & upward shift linearly from bar-step distance:
+		 * - d = 0.0 (directly on bar):  height = 1.50 (150%), lift = 0.25 (25%)
+		 * - d = 0.5 (midway between 2): height = 1.315 (131.5%), lift = 0.175 (17.5%)
+		 * - d = 1.0 (adjacent bar):     height = 1.13 (113%), lift = 0.10 (10%)
+		 * - d >= 1.351 (taper to 0):    height = 1.00 (100%), lift = 0.00 (0%)
+		 */
+		function getLinearTransform(stepDistance) {
+			// Slope of -0.37 per step hits 1.50 at d=0, 1.13 at d=1, and reaches 1.00 at d≈1.351
+			const heightScale = Math.max(1.0, 1.5 - 0.37 * stepDistance);
+			// Slope of -0.15 per step hits 0.25 at d=0, 0.10 at d=1, and reaches 0.00 at d≈1.667
+			const liftRatio = Math.max(0.0, 0.25 - 0.15 * stepDistance);
+
+			return {
+				heightPx: BASE_HEIGHT * heightScale,
+				translateYPx: -(BASE_HEIGHT * liftRatio)
+			};
+		}
+
+		function updateUI() {
+			const isHovering = pointerX !== null;
+			dockTrack.classList.toggle("is-hovering", isHovering);
+
+			let closestIndex = activeIndex;
+
+			if (isHovering) {
+				// Measure exact centers of the actual visual bars
+				const centers = items.map(({ bar }) => {
+					const rect = bar.getBoundingClientRect();
+					return rect.left + rect.width / 2;
+				});
+
+				// Distance between adjacent bar centers (e.g., 24px)
+				const stepPx = centers.length > 1 ? centers[1] - centers[0] : 24;
+
+				let minDistancePx = Infinity;
+
+				items.forEach(({ button, bar, sectionEl }, idx) => {
+					const distPx = Math.abs(pointerX - centers[idx]);
+					if (distPx < minDistancePx) {
+						minDistancePx = distPx;
+						closestIndex = idx;
+					}
+
+					const stepDistance = distPx / stepPx;
+					const { heightPx, translateYPx } = getLinearTransform(stepDistance);
+
+					bar.style.height = `${heightPx.toFixed(2)}px`;
+					bar.style.transform = `translateY(${translateYPx.toFixed(2)}px)`;
+
+					const isActive = idx === activeIndex;
+					button.classList.toggle("is-active", isActive);
+					button.setAttribute("aria-selected", isActive ? "true" : "false");
+					sectionEl.classList.toggle("is-visible", isActive);
+				});
+			} else {
+				// Resting state: clear inline hover styles so CSS resting rules take over smoothly
+				items.forEach(({ button, bar, sectionEl }, idx) => {
+					bar.style.height = "";
+					bar.style.transform = "";
+
+					const isActive = idx === activeIndex;
+					button.classList.toggle("is-active", isActive);
+					button.setAttribute("aria-selected", isActive ? "true" : "false");
+					sectionEl.classList.toggle("is-visible", isActive);
+				});
+			}
+
+			// Title always represents the longest line
+			dockTitle.textContent = SECTIONS[closestIndex];
+
+			prevBtn.disabled = activeIndex === 0;
+			nextBtn.disabled = activeIndex === SECTIONS.length - 1;
+		}
+
+		// Pointer tracking
+		dockTrack.addEventListener("mousemove", (e) => {
+			pointerX = e.clientX;
+			updateUI();
+		});
+
+		dockTrack.addEventListener("mouseleave", () => {
+			pointerX = null;
+			updateUI();
+		});
+
+		dockTrack.addEventListener("click", (e) => {
+			pointerX = e.clientX;
+
+			// Determine whichever bar is currently closest/longest
+			let closestIdx = 0;
+			let minDist = Infinity;
+			items.forEach(({ bar }, idx) => {
+				const rect = bar.getBoundingClientRect();
+				const center = rect.left + rect.width / 2;
+				const dist = Math.abs(pointerX - center);
+				if (dist < minDist) {
+					minDist = dist;
+					closestIdx = idx;
+				}
+			});
+
+			activeIndex = closestIdx;
+			updateUI();
+		});
+
+		// Keyboard navigation
+		dockTrack.addEventListener("keydown", (e) => {
+			if (e.key === "ArrowRight") {
+				e.preventDefault();
+				activeIndex = Math.min(SECTIONS.length - 1, activeIndex + 1);
+				items[activeIndex].button.focus();
+				updateUI();
+			} else if (e.key === "ArrowLeft") {
+				e.preventDefault();
+				activeIndex = Math.max(0, activeIndex - 1);
+				items[activeIndex].button.focus();
+				updateUI();
+			}
+		});
+
+		// Demo Prev / Next controls
+		prevBtn.addEventListener("click", () => {
+			if (activeIndex > 0) {
+				activeIndex--;
+				updateUI();
+			}
+		});
+
+		nextBtn.addEventListener("click", () => {
+			if (activeIndex < SECTIONS.length - 1) {
+				activeIndex++;
+				updateUI();
+			}
+		});
+
+		// Initial render
+		updateUI();
+	</script>
+</body>
+
+</html>
