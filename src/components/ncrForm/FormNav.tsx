@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import type { KeyboardEvent, PointerEvent, Ref } from "react";
+import type { CSSProperties, KeyboardEvent, PointerEvent, Ref } from "react";
 
 export interface FormNavProps {
 	sections: readonly { id: string; title: string }[];
@@ -19,6 +19,73 @@ function dockShape(stepDistance: number) {
 		scale: Math.max(1, 1.5 - 0.37 * stepDistance),
 		lift: Math.max(0, 0.25 - 0.15 * stepDistance),
 	};
+}
+
+/**
+ * The department block each section belongs to (#121), in form order, with its colour.
+ * The colours are evenly spaced around the colour wheel at the same lightness, so they
+ * sit together and each block stays easy to tell apart, on light and dark backgrounds.
+ */
+const GROUPS: {
+	id: string;
+	label: string;
+	color: string;
+	sections: string[];
+}[] = [
+	{
+		id: "quality",
+		label: "Quality",
+		color: "#5b8def",
+		sections: ["process", "item", "defect", "evidence", "inspector"],
+	},
+	{
+		id: "engineering",
+		label: "Engineering",
+		color: "#a27bf0",
+		sections: ["engineering"],
+	},
+	{
+		id: "operations",
+		label: "Operations",
+		color: "#2fb39a",
+		sections: ["operations"],
+	},
+	{
+		id: "procurement",
+		label: "Procurement",
+		color: "#f0a03c",
+		sections: ["procurement"],
+	},
+	{
+		id: "final",
+		label: "Quality final review",
+		color: "#e8698a",
+		sections: ["qualityFinalReview"],
+	},
+	{
+		id: "review",
+		label: "Review and submit",
+		color: "#8a9bb0",
+		sections: ["review"],
+	},
+];
+
+/** Consecutive sections split into their department blocks, keeping each section's index. */
+function groupSections(sections: readonly { id: string; title: string }[]) {
+	const blocks: {
+		label: string;
+		color: string;
+		items: { s: { id: string; title: string }; i: number }[];
+	}[] = [];
+	sections.forEach((s, i) => {
+		const g =
+			GROUPS.find((g) => g.sections.includes(s.id)) ??
+			GROUPS[GROUPS.length - 1];
+		const last = blocks[blocks.length - 1];
+		if (last && last.label === g.label) last.items.push({ s, i });
+		else blocks.push({ label: g.label, color: g.color, items: [{ s, i }] });
+	});
+	return blocks;
 }
 
 export default function FormNav({
@@ -109,24 +176,35 @@ export default function FormNav({
 					onPointerLeave={onPointerLeave}
 					onKeyDown={onKeyDown}
 				>
-					{sections.map((s, i) => (
-						<li key={s.id}>
-							<button
-								type="button"
-								className="dock-item"
-								aria-label={`${i + 1}. ${s.title}`}
-								aria-current={i === step ? "step" : undefined}
-								onClick={() => onSelect(i)}
-								onFocus={() => setFocused(i)}
-								onBlur={() => setFocused(null)}
-							>
-								<span
-									className="dock-bar"
-									ref={(el) => {
-										bars.current[i] = el;
-									}}
-								/>
-							</button>
+					{groupSections(sections).map((g) => (
+						<li
+							key={g.label}
+							className="dock-group"
+							title={g.label}
+							style={{ "--group": g.color } as CSSProperties}
+						>
+							<ol role="list" aria-label={g.label} className="dock-group-list">
+								{g.items.map(({ s, i }) => (
+									<li key={s.id}>
+										<button
+											type="button"
+											className="dock-item"
+											aria-label={`${i + 1}. ${s.title}`}
+											aria-current={i === step ? "step" : undefined}
+											onClick={() => onSelect(i)}
+											onFocus={() => setFocused(i)}
+											onBlur={() => setFocused(null)}
+										>
+											<span
+												className="dock-bar"
+												ref={(el) => {
+													bars.current[i] = el;
+												}}
+											/>
+										</button>
+									</li>
+								))}
+							</ol>
 						</li>
 					))}
 				</ol>
@@ -141,8 +219,7 @@ export default function FormNav({
 					--dock-bar-width: 10px;
 					/* Each bar's click area is this wide and the full height of the track. */
 					--dock-target: 44px;
-					--dock-inactive: color-mix(in srgb, var(--text) 65%, var(--bg));
-					--dock-active: var(--accent);
+					--dock-group-gap: 10px;
 					--dock-settle-speed: 220ms;
 					--dock-settle-curve: cubic-bezier(0.22, 1, 0.36, 1);
 					display: flex;
@@ -154,15 +231,32 @@ export default function FormNav({
 
 				.dock-track {
 					display: flex;
-					height: 76px;
-					/* Pulls the first bar flush with the title's left edge. */
-					margin: 0 0 0 calc((var(--dock-target) - var(--dock-bar-width)) / -2);
+					flex-wrap: wrap;
+					gap: var(--dock-group-gap);
+					margin: 0;
 					padding: 0;
 					list-style: none;
 					user-select: none;
 				}
 
-				.dock-track li {
+				/* One block per department, tinted with its colour. */
+				.dock-group {
+					display: flex;
+					height: 88px;
+					padding: 0 2px 6px;
+					background-color: color-mix(in srgb, var(--group) 14%, transparent);
+					border: 1px solid color-mix(in srgb, var(--group) 40%, transparent);
+					border-radius: 0.75rem;
+				}
+
+				.dock-group-list {
+					display: flex;
+					margin: 0;
+					padding: 0;
+					list-style: none;
+				}
+
+				.dock-group-list li {
 					display: flex;
 					flex: 0 0 var(--dock-target);
 				}
@@ -188,7 +282,7 @@ export default function FormNav({
 					display: block;
 					width: var(--dock-bar-width);
 					height: var(--dock-bar-height);
-					background-color: var(--dock-inactive);
+					background-color: color-mix(in srgb, var(--group) 55%, var(--bg));
 					border-radius: 999px;
 					transform: translateY(0);
 					transition:
@@ -204,10 +298,14 @@ export default function FormNav({
 				}
 
 				.dock-item[aria-current="step"] .dock-bar {
-					background-color: var(--dock-active);
+					background-color: var(--group);
+					box-shadow: 0 0 0 3px
+						color-mix(in srgb, var(--group) 30%, transparent);
 				}
 
-				.dock-track:not(.is-hovering) .dock-item[aria-current="step"] .dock-bar {
+				.dock-track:not(.is-hovering)
+					.dock-item[aria-current="step"]
+					.dock-bar {
 					height: calc(var(--dock-bar-height) * 1.5);
 					transform: translateY(0);
 				}
@@ -231,10 +329,15 @@ export default function FormNav({
 				@media (max-width: 520px) {
 					.ncr-dock {
 						--dock-target: 32px;
+						--dock-group-gap: 6px;
 					}
 				}
 
 				@media (forced-colors: active) {
+					.dock-group {
+						border-color: ButtonText;
+					}
+
 					.dock-bar {
 						forced-color-adjust: none;
 						background-color: ButtonText;
