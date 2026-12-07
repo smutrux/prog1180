@@ -55,6 +55,7 @@ import {
 import {
 	STAGE_LABEL,
 	canEditSection,
+	homeSectionIndex,
 	nextStage,
 	ownsStage,
 	readOnlyReason,
@@ -139,6 +140,8 @@ export default function NcrForm({
 	/** Whether the signed-in person may change this section at the NCR's current stage. */
 	const canEdit = (id: SectionId) => canEditSection(roles, id, stage);
 	const draftIdRef = useRef<number | null>(null);
+	/** Set when an NCR is opened for editing: jump to the person's own section once their role is known (#118). */
+	const openToHomeSection = useRef(false);
 	const [savingDraft, setSavingDraft] = useState(false);
 
 	const headingRef = useRef<HTMLHeadingElement>(null);
@@ -244,6 +247,7 @@ export default function NcrForm({
 				setStatus(
 					"Your saved sections were restored. You are on the first section that is not saved yet.",
 				);
+			openToHomeSection.current = edit && !d.any;
 			setLookupState("ready");
 		} catch (err) {
 			setLookupError(messageOf(err));
@@ -288,6 +292,15 @@ export default function NcrForm({
 					},
 		);
 	}, [lookupState, me, lookups.inspectors]);
+
+	useEffect(() => {
+		// Open an NCR being edited on the section the signed-in person's role works on (#118).
+		if (!openToHomeSection.current) return;
+		if (lookupState !== "ready" || me.status !== "ready") return;
+		openToHomeSection.current = false;
+		const i = homeSectionIndex(me.roles, sectionsFor(values, stage), stage);
+		if (i > 0) setStep(i);
+	}, [lookupState, me, values, stage]);
 
 	useEffect(() => {
 		onDirtyChange?.(dirtyIds.size > 0);
