@@ -75,6 +75,7 @@ import {
 } from "./ncrForm/formSubmission";
 import { NCR_NUMBER, stampSections, validate } from "./ncrForm/formValidation";
 import { dismissToast, notifyError, notifyLoading, notifySuccess } from "./toast";
+import { demoPayloadFor, demoBadDataForDefect } from "./ncrForm/demoData";
 
 export interface NcrFormProps {
 	edit?: boolean;
@@ -823,6 +824,15 @@ export default function NcrForm({
 	}
 
 	const currentEditable = current.id === "review" || canEdit(current.id);
+	const fillCurrent = () => {
+		if (current.id === "review") return;
+		const payload = demoPayloadFor(current.id, lookups);
+		if (payload) update(current.id, payload);
+		requestAnimationFrame(() => {
+			const dialog = document.querySelector("dialog.ncr-modal");
+			dialog?.scrollTo({ top: dialog.scrollHeight, behavior: "smooth" });
+		});
+		};
 	const engineeringRequired = values.defect.engineeringRequired === "yes";
 	const procurementRequired = values.operations.procurementRequired === "yes";
 	/** Where the NCR goes when this person sends it on, or null when they cannot. */
@@ -930,6 +940,13 @@ export default function NcrForm({
 					Fields marked (required) must be filled in before you can save this
 					section.
 				</p>
+				{currentEditable && current.id !== "review" && (
+					<Button text="Fill with demo data" aria="Fill with demo data" onClick={fillCurrent} />
+					)}
+					{currentEditable && current.id === "defect" && (
+					<Button text="Fill with bad data" aria="Fill with bad data"
+						onClick={() => update("defect", demoBadDataForDefect())} />
+					)}
 
 				{errorKeys.length > 0 && (
 					<section
