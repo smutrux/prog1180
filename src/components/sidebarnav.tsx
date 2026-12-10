@@ -4,7 +4,7 @@ import type { IconType } from "react-icons";
 import { LuLayoutDashboard, LuMenu, LuX } from "react-icons/lu";
 import { FiAlertTriangle, FiLogOut } from "react-icons/fi";
 import { FaSyncAlt } from "react-icons/fa";
-// import { FaRegChartBar } from "react-icons/fa";
+import { FaRegChartBar } from "react-icons/fa";
 import { IoArchiveOutline } from "react-icons/io5";
 import crossfireLogo from "../assets/crossfireLogo.svg";
 import Button from "../components/button";
@@ -17,7 +17,7 @@ import { notifySuccess } from "./toast";
 const links: { to: string; label: string; icon: IconType }[] = [
 	{ to: "/dashboard", label: "Dashboard", icon: LuLayoutDashboard },
 	{ to: "/ncrs", label: "NCRs", icon: FiAlertTriangle },
-	// { to: "/reports", label: "Reports", icon: FaRegChartBar },
+	{ to: "/reports", label: "Reports", icon: FaRegChartBar },
 	{ to: "/archive", label: "Archive", icon: IoArchiveOutline },
 ];
 const WAS_SIGNED_OUT_KEY = "wasSignedOut";

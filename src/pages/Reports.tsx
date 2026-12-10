@@ -1,46 +1,40 @@
 import { useCallback, useEffect, useState, type ComponentProps } from "react";
 import {
-	FaBalanceScale,
-	FaCalendarCheck,
-	FaCalendarPlus,
 	FaCheckCircle,
-	FaClipboardList,
-	FaExclamationCircle,
 	FaExclamationTriangle,
 	FaFolderOpen,
-	FaHourglassHalf,
-	FaIndustry,
 	FaPercentage,
 	FaStopwatch,
 	FaSyncAlt,
-	FaTruck,
 } from "react-icons/fa";
+import BarList from "../components/barList";
 import Button from "../components/button";
 import { NewNcrButton } from "../components/ncrModal";
 import PageHeader from "../components/pageHeader";
 import StatusCard from "../components/statusCard";
 import {
 	OVERDUE_DAYS,
+	STAGE_LABELS,
 	loadReport,
 	type Report,
 } from "../components/reportsService";
 
 type CardProps = ComponentProps<typeof StatusCard>;
+type PanelProps = ComponentProps<typeof BarList>;
 interface Group {
 	id: string;
 	title: string;
-	cards: CardProps[];
+	/** Single numbers, drawn as cards. */
+	cards?: CardProps[];
+	/** Short ranked lists, drawn as bar panels. */
+	panels?: PanelProps[];
 }
 
 /** Writes a count with the right singular or plural word, such as "1 day" or "3 days". */
 const plural = (n: number, one: string, many: string) =>
 	`${n} ${n === 1 ? one : many}`;
 
-/**
- * Stands in for the real numbers while the page loads. The cards built from it
- * are drawn as placeholders, so only their size matters, not their content.
- */
-/** Stands in for the real numbers while the page loads. The cards built from it are drawn as placeholders. */
+/** Stands in for the real numbers while the page loads. The cards and panels built from it are drawn as placeholders. */
 const EMPTY_REPORT: Report = {
 	total: 0,
 	open: 0,
@@ -59,14 +53,16 @@ const EMPTY_REPORT: Report = {
 	defective: 0,
 	received: 0,
 	awaitingDisposition: 0,
+	byStage: STAGE_LABELS.map((label) => ({ label, count: 0 })),
 	topProblem: null,
+	topProblems: [],
 	topSupplier: null,
+	topSuppliers: [],
 	fromSuppliers: 0,
 	fromWip: 0,
 };
 
-/** Every card is a number plus one line of plain-language context. */
-/** Turns the report numbers into the cards, grouped under the page's section headings. */
+/** Turns the report numbers into cards and panels, grouped under the page's section headings. */
 function buildGroups(r: Report): Group[] {
 	const supplierShare = r.total
 		? Math.round((r.fromSuppliers / r.total) * 100)
@@ -79,7 +75,7 @@ function buildGroups(r: Report): Group[] {
 				{
 					title: "Open NCRs",
 					amount: r.open,
-					subtext: r.onHold ? `${r.onHold} on hold` : "None on hold",
+					subtext: `${plural(r.total, "NCR", "NCRs")} raised, ${r.onHold ? `${r.onHold} on hold` : "none on hold"}`,
 					icon: FaFolderOpen,
 					colour: "orange",
 				},
@@ -91,49 +87,6 @@ function buildGroups(r: Report): Group[] {
 					colour: "green",
 				},
 				{
-					title: "Awaiting review",
-					amount: r.awaitingReview,
-					subtext: "Open NCRs with a review pending",
-					icon: FaHourglassHalf,
-					colour: "blue",
-				},
-				{
-					title: "Total NCRs",
-					amount: r.total,
-					subtext: "All NCRs raised",
-					icon: FaClipboardList,
-					colour: "blue",
-				},
-			],
-		},
-		{
-			id: "timing",
-			title: "Timing",
-			cards: [
-				{
-					title: "Opened this month",
-					amount: r.openedThisMonth,
-					subtext: `${r.openedLastMonth} last month`,
-					icon: FaCalendarPlus,
-					colour: "blue",
-				},
-				{
-					title: "Closed this month",
-					amount: r.closedThisMonth,
-					subtext: `${r.closedLastMonth} last month`,
-					icon: FaCalendarCheck,
-					colour: "green",
-				},
-				{
-					title: "Average days to close",
-					amount: r.averageDaysToClose ?? 0,
-					subtext: r.closedWithDates
-						? `Across ${plural(r.closedWithDates, "closed NCR", "closed NCRs")}`
-						: "No closed NCRs yet",
-					icon: FaStopwatch,
-					colour: "blue",
-				},
-				{
 					title: `Open over ${OVERDUE_DAYS} days`,
 					amount: r.overdue,
 					subtext: r.oldestOpen
@@ -142,54 +95,76 @@ function buildGroups(r: Report): Group[] {
 					icon: FaExclamationTriangle,
 					colour: "red",
 				},
-			],
-		},
-		{
-			id: "quality",
-			title: "Quality",
-			cards: [
 				{
-					title: "Defect rate (%)",
-					amount: r.defectRate ?? 0,
+					title: "Average days to close",
+					amount: r.averageDaysToClose ?? "—",
+					subtext: r.closedWithDates
+						? `Across ${plural(r.closedWithDates, "closed NCR", "closed NCRs")}`
+						: "No closed NCRs yet",
+					icon: FaStopwatch,
+					colour: "blue",
+				},
+				{
+					title: "Defect rate",
+					amount: r.defectRate === null ? "—" : `${r.defectRate}%`,
 					subtext: r.received
-						? `${r.defective} defective of ${r.received} received`
+						? `${r.defective} defective of ${r.received} ordered`
 						: "No quantities recorded yet",
 					icon: FaPercentage,
 					colour: "red",
 				},
+			],
+		},
+		{
+			id: "workflow",
+			title: "Workflow",
+			panels: [
 				{
-					title: "Awaiting disposition",
-					amount: r.awaitingDisposition,
-					subtext: "Open NCRs with no decision yet",
-					icon: FaBalanceScale,
-					colour: "orange",
+					title: "Open NCRs by department",
+					subtext: "Where each open NCR is waiting right now",
+					items: r.byStage.map((s) => ({ label: s.label, value: s.count })),
+					emptyText: "No open NCRs",
 				},
 				{
-					title: "Most common problem",
-					amount: r.topProblem?.count ?? 0,
-					subtext: r.topProblem?.label ?? "No problems recorded yet",
-					icon: FaExclamationCircle,
-					colour: "orange",
+					title: "Opened vs closed",
+					subtext: "This month against last month",
+					items: [
+						{ label: "Opened this month", value: r.openedThisMonth },
+						{ label: "Closed this month", value: r.closedThisMonth },
+						{ label: "Opened last month", value: r.openedLastMonth },
+						{ label: "Closed last month", value: r.closedLastMonth },
+					],
+					emptyText: "Nothing opened or closed in the last two months",
 				},
 			],
 		},
 		{
 			id: "sources",
-			title: "Sources",
-			cards: [
+			title: "Problems and sources",
+			panels: [
 				{
-					title: "Most NCRs by supplier",
-					amount: r.topSupplier?.count ?? 0,
-					subtext: r.topSupplier?.name ?? "No supplier NCRs yet",
-					icon: FaTruck,
-					colour: "orange",
+					title: "Top problem types",
+					subtext: "Ticked most often across all NCRs",
+					items: r.topProblems.map((p) => ({ label: p.label, value: p.count })),
+					emptyText: "No problems recorded yet",
 				},
 				{
-					title: "From suppliers",
-					amount: r.fromSuppliers,
-					subtext: `${supplierShare}% of all NCRs. ${r.fromWip} from work in progress.`,
-					icon: FaIndustry,
-					colour: "blue",
+					title: "Top suppliers",
+					subtext: "NCRs per supplier, in-house work left out",
+					items: r.topSuppliers.map((s) => ({ label: s.name, value: s.count })),
+					emptyText: "No supplier NCRs yet",
+				},
+				{
+					title: "Where NCRs come from",
+					subtext: `${supplierShare}% come from suppliers`,
+					items: [
+						{
+							label: "Supplier or receiving inspection",
+							value: r.fromSuppliers,
+						},
+						{ label: "Work in progress", value: r.fromWip },
+					],
+					emptyText: "No NCRs yet",
 				},
 			],
 		},
@@ -252,7 +227,6 @@ const Reports = () => {
 	return (
 		<div className="page">
 			<PageHeader title="Reports" description={description} live>
-				
 			</PageHeader>
 
 			{report && error && (
@@ -264,13 +238,24 @@ const Reports = () => {
 			{buildGroups(report ?? EMPTY_REPORT).map((group) => (
 				<section key={group.id} aria-labelledby={`reports-${group.id}`}>
 					<h2 id={`reports-${group.id}`}>{group.title}</h2>
-					<ul className="card-grid">
-						{group.cards.map((card) => (
-							<li key={card.title}>
-								<StatusCard {...card} loading={placeholder} />
-							</li>
-						))}
-					</ul>
+					{group.cards && (
+						<ul className="card-grid">
+							{group.cards.map((card) => (
+								<li key={card.title}>
+									<StatusCard {...card} loading={placeholder} />
+								</li>
+							))}
+						</ul>
+					)}
+					{group.panels && (
+						<ul className="panel-grid">
+							{group.panels.map((panel) => (
+								<li key={panel.title}>
+									<BarList {...panel} loading={placeholder} />
+								</li>
+							))}
+						</ul>
+					)}
 				</section>
 			))}
 
@@ -280,6 +265,16 @@ const Reports = () => {
 				.reportsError {
 					color: var(--error);
 					font-weight: 600;
+				}
+
+				.panel-grid {
+					display: grid;
+					grid-template-columns: repeat(
+						auto-fit,
+						minmax(min(100%, 20rem), 1fr)
+					);
+					gap: 1rem;
+					list-style: none;
 				}
 			`}</style>
 		</div>
