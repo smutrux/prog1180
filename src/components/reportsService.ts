@@ -2,6 +2,7 @@ import { supabase } from "../utils/supabase";
 import {
 	IN_HOUSE_SUPPLIER,
 	PROCESS_LABELS,
+	isClosedStatus,
 	loadAllNcrRows,
 	type NcrListRow,
 } from "./ncrService";
@@ -12,6 +13,26 @@ export const STATUS_CLOSED = "Closed";
 export const STATUS_ON_HOLD = "On Hold";
 /** An open NCR older than this many days is overdue. */
 export const OVERDUE_DAYS = 30;
+/** How many rows the "top" lists show. */
+const TOP_LIMIT = 5;
+
+/**
+ * The departments an NCR passes through, in order. `id` is the value of
+ * `ncr.ncr_stage` in the database.
+ */
+const STAGES = [
+	{ id: "quality", label: "Quality" },
+	{ id: "engineering", label: "Engineering" },
+	{ id: "operations", label: "Operations" },
+	{ id: "procurement", label: "Procurement" },
+	{ id: "qualityFinalReview", label: "Final review" },
+] as const;
+/** The stage names as people read them, in the order an NCR travels. */
+export const STAGE_LABELS: readonly string[] = STAGES.map((s) => s.label);
+/** Stages where the disposition is still being decided (Operations records the last one). */
+const DISPOSITION_STAGES: readonly string[] = ["quality", "engineering", "operations"];
+/** Stages where a department other than Quality is working on the NCR. */
+const REVIEW_STAGES: readonly string[] = ["engineering", "operations", "procurement"];
 
 /** One problem type ticked on one NCR. */
 export interface NcrProblem {
@@ -32,7 +53,7 @@ export interface Report {
 	open: number;
 	onHold: number;
 	closed: number;
-	/** Open NCRs still waiting on engineering, or on purchasing when they come from a supplier. */
+	/** Open NCRs that are with Engineering, Operations or Procurement right now. */
 	awaitingReview: number;
 	openedThisMonth: number;
 	openedLastMonth: number;
@@ -48,10 +69,16 @@ export interface Report {
 	defective: number;
 	/** The total quantity ordered. The database no longer records a separate quantity received. */
 	received: number;
-	/** Open NCRs with no engineering disposition yet, or a disposition of Pending. */
+	/** Open NCRs whose disposition is still being decided: with Quality, Engineering or Operations. */
 	awaitingDisposition: number;
+	/** Open NCRs per department, in the order an NCR travels through them. */
+	byStage: { label: string; count: number }[];
 	topProblem: { label: string; count: number } | null;
+	/** The most ticked problem types, most first. */
+	topProblems: { label: string; count: number }[];
 	topSupplier: { name: string; count: number } | null;
+	/** The suppliers with the most NCRs, most first. In-house work is left out. */
+	topSuppliers: { name: string; count: number }[];
 	fromSuppliers: number;
 	fromWip: number;
 }
@@ -71,12 +98,15 @@ const monthIndex = (d: Date) => d.getFullYear() * 12 + d.getMonth();
 const DAY = 24 * 60 * 60 * 1000;
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
-/** The name with the highest count. Ties go to the first name alphabetically. */
-function top(counts: Map<string, number>): { name: string; count: number } | null {
-	const best = [...counts.entries()].sort(
-		(a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
-	)[0];
-	return best ? { name: best[0], count: best[1] } : null;
+/** The names with the highest counts, most first. Ties go to the first name alphabetically. */
+function topN(
+	counts: Map<string, number>,
+	n: number,
+): { name: string; count: number }[] {
+	return [...counts.entries()]
+		.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+		.slice(0, n)
+		.map(([name, count]) => ({ name, count }));
 }
 
 /**
@@ -109,7 +139,7 @@ export function computeReport(raw: RawReportData, now: Date = new Date()): Repor
 	const supplierCounts = new Map<string, number>();
 
 	for (const n of ncrs) {
-		const isClosed = same(n.status_label, STATUS_CLOSED);
+		const isClosed = isClosedStatus(n.status_label ?? "");
 		if (isClosed) closed++;
 		else {
 			openNcrs.push(n);
@@ -148,6 +178,7 @@ export function computeReport(raw: RawReportData, now: Date = new Date()): Repor
 	let awaitingDisposition = 0;
 	let awaitingReview = 0;
 	let oldestOpen: Report["oldestOpen"] = null;
+	const stageCounts = new Map<string, number>();
 	for (const n of openNcrs) {
 		const created = parseDate(n.ncr_created_at);
 		if (created) {
@@ -156,10 +187,10 @@ export function computeReport(raw: RawReportData, now: Date = new Date()): Repor
 			if (!oldestOpen || days > oldestOpen.days)
 				oldestOpen = { days, ncrNumber: n.ncr_number.trim() };
 		}
-		const disposition = (n.disposition_label ?? "").trim();
-		if (!n.has_engineering || same(disposition, "Pending")) awaitingDisposition++;
-		const needsPurchasing = same(n.process_label, PROCESS_LABELS.supplier);
-		if (!n.has_engineering || (needsPurchasing && !n.has_purchasing)) awaitingReview++;
+		const stage = n.ncr_stage ?? "";
+		stageCounts.set(stage, (stageCounts.get(stage) ?? 0) + 1);
+		if (DISPOSITION_STAGES.includes(stage)) awaitingDisposition++;
+		if (REVIEW_STAGES.includes(stage)) awaitingReview++;
 	}
 
 	const allIds = new Set(ncrs.map((n) => n.ncr_id));
@@ -168,7 +199,11 @@ export function computeReport(raw: RawReportData, now: Date = new Date()): Repor
 		if (allIds.has(p.ncrId) && p.label)
 			problemCounts.set(p.label, (problemCounts.get(p.label) ?? 0) + 1);
 	}
-	const topProblem = top(problemCounts);
+	const topProblems = topN(problemCounts, TOP_LIMIT).map((p) => ({
+		label: p.name,
+		count: p.count,
+	}));
+	const topSuppliers = topN(supplierCounts, TOP_LIMIT);
 
 	return {
 		total: ncrs.length,
@@ -188,8 +223,11 @@ export function computeReport(raw: RawReportData, now: Date = new Date()): Repor
 		defective,
 		received,
 		awaitingDisposition,
-		topProblem: topProblem && { label: topProblem.name, count: topProblem.count },
-		topSupplier: top(supplierCounts),
+		byStage: STAGES.map((s) => ({ label: s.label, count: stageCounts.get(s.id) ?? 0 })),
+		topProblem: topProblems[0] ?? null,
+		topProblems,
+		topSupplier: topSuppliers[0] ?? null,
+		topSuppliers,
 		fromSuppliers,
 		fromWip,
 	};

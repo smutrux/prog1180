@@ -7,8 +7,8 @@ interface StatusCardProps {
 	/** Short name of the number, shown in capitals at the top. */
 	title: string;
 
-	/** The number itself. */
-	amount: number;
+	/** The number itself, or a dash when there is nothing to show yet. */
+	amount: number | string;
 
 	/** One line of plain-language context under the number. */
 	subtext: string;
