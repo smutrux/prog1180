@@ -14,7 +14,12 @@ import { FaSyncAlt } from "react-icons/fa";
 import Button from "./button";
 import { NcrDetailsModal, NcrModal } from "./ncrModal";
 import { useCurrentUser } from "./currentUser";
-import { STAGE_LABEL, stageOf } from "./ncrForm/formPermissions";
+import {
+	STAGE_LABEL,
+	stageOf,
+	stagesForRoles,
+	type NcrStage,
+} from "./ncrForm/formPermissions";
 import { notifyError, notifyLoading, notifySuccess } from "./toast";
 
 export type NcrShow = "all" | "archived";
@@ -25,6 +30,9 @@ interface NcrsProps {
 	pageSize?: number;
 	editable?: boolean;
 	label?: string;
+	roleOnly?: boolean;
+	showWithDept?: boolean;
+	onCountChange?: (count: number) => void;
 }
 
 interface NcrRow {
@@ -47,6 +55,7 @@ interface Filters {
 	dateRange: string;
 	supplier: string;
 	show: NcrShow;
+	roleStages: NcrStage[] | null;
 }
 
 interface PageResult {
@@ -175,9 +184,17 @@ async function fetchNcrPage(
 	pageSize: number,
 	filters: Filters,
 ): Promise<PageResult> {
+	if (filters.roleStages?.length === 0) return { rows: [], total: 0 };
+
 	let q = looseSupabase.from("ncr_list").select("*", { count: "exact" });
 
 	if (filters.show === "archived") q = q.eq("is_archived", true);
+	if (filters.roleStages) {
+		q = q
+			.eq("is_draft", false)
+			.eq("is_archived", false)
+			.in("ncr_stage", filters.roleStages);
+	}
 	if (filters.status === STATUS_DRAFT_LABEL) q = q.eq("is_draft", true);
 	else if (filters.status !== ALL_STATUSES)
 		q = q.eq("is_draft", false).eq("status_label", filters.status);
@@ -340,9 +357,16 @@ const Ncrs = ({
 	pageSize = 10,
 	editable: allowEdit = true,
 	label = "Non-conformance reports",
+	roleOnly = false,
+	showWithDept = true,
+	onCountChange,
 }: NcrsProps) => {
 	const me = useCurrentUser();
 	const editable = allowEdit && me.status === "ready";
+	const roleStages = useMemo(
+		() => (roleOnly && me.status === "ready" ? stagesForRoles(me.roles) : roleOnly ? [] : null),
+		[me, roleOnly],
+	);
 
 	const defaultDate = simple || show === "archived" ? ALL_TIME : DEFAULT_DATE;
 
@@ -412,9 +436,10 @@ const Ncrs = ({
 						dateRange: ALL_TIME,
 						supplier: ALL_SUPPLIERS,
 						show,
+						roleStages,
 					}
-				: { search: debouncedSearch, status, dateRange, supplier, show },
-		[simple, debouncedSearch, status, dateRange, supplier, show],
+				: { search: debouncedSearch, status, dateRange, supplier, show, roleStages },
+		[simple, debouncedSearch, status, dateRange, supplier, show, roleStages],
 	);
 	const sig = JSON.stringify([filters, pageSize]);
 
@@ -473,6 +498,10 @@ const Ncrs = ({
 	useEffect(() => {
 		if (loadState === "ready" && page > pageCount - 1) goTo(pageCount - 1);
 	}, [loadState, page, pageCount, goTo]);
+
+	useEffect(() => {
+		if (loadState === "ready") onCountChange?.(data.total);
+	}, [data.total, loadState, onCountChange]);
 
 	useEffect(() => {
 		if (simple) return;
@@ -552,6 +581,8 @@ const Ncrs = ({
 			dateRange === ALL_TIME);
 	const emptyText = !unfiltered
 		? "No NCRs match your search. Change the filters or choose Clear filters."
+		: roleOnly
+			? "No active NCRs are currently with your role."
 		: show === "archived"
 			? "There are no archived NCRs yet."
 			: "No NCRs have been submitted yet.";
@@ -672,7 +703,7 @@ const Ncrs = ({
 											<span className="ncrs-dot" aria-hidden="true" />
 											{n.status || "-"}
 										</span>
-										{n.withDept && (
+										{showWithDept && n.withDept && (
 											<span className="ncrs-with">With {n.withDept}</span>
 										)}
 									</span>
