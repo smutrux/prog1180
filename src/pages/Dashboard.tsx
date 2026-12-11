@@ -61,7 +61,6 @@ const Dashboard = () => {
 				)}
 				{me.status === "ready" && (
 					<Ncrs
-						simple
 						roleOnly
 						showWithDept={false}
 						label="NCRs needing your attention"
