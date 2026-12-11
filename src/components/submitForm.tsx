@@ -1120,15 +1120,21 @@ export default function NcrForm({
 								</button>
 							)}
 							{step === reviewStep && (
-								<button
-									type="button"
-									className={`ncr-btn ncr-archive-btn${confirmingArchive ? " ncr-submit-confirmation" : ""}`}
+								<Button
+									text={confirmingArchive ? "Are you sure?" : "Archive NCR"}
+									aria={
+										confirmingArchive
+											? "Are you sure? Click again to archive this NCR"
+											: "Archive NCR"
+									}
+									bold
+									className={
+										confirmingArchive ? "ncr-submit-confirmation" : undefined
+									}
+									icon={confirmingArchive ? FiAlertTriangle : undefined}
+									enabled={!submitting && !savingDraft}
 									onClick={() => void archiveNcr()}
-									disabled={submitting || savingDraft}
-								>
-									{confirmingArchive && <FiAlertTriangle aria-hidden="true" />}
-									{confirmingArchive ? "Are you sure?" : "Archive NCR"}
-								</button>
+								/>
 							)}
 							{step === reviewStep && handoffTo && (
 								<button
