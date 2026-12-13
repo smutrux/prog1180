@@ -37,35 +37,6 @@ export default function FormStyles() {
 				background-color: #b45309;
 				color: #fff;
 			}
-			.ncr-form button.ncr-btn.ncr-archive-btn {
-				border-color: #a63b3b;
-				background-color: #fff7f7;
-				color: #8f2929;
-				transition: background-color 150ms ease, border-color 150ms ease;
-			}
-			.ncr-form button.ncr-btn.ncr-archive-btn:hover:not(:disabled) {
-				background-color: #fdeaea;
-			}
-			.ncr-form button.ncr-btn.ncr-archive-btn.ncr-submit-confirmation {
-				border-color: #a63b3b;
-				background-color: #a63b3b;
-				color: #fff;
-			}
-			@media (prefers-color-scheme: dark) {
-				.ncr-form button.ncr-btn.ncr-archive-btn {
-					border-color: #e88787;
-					background-color: #382326;
-					color: #ffc2c2;
-				}
-				.ncr-form button.ncr-btn.ncr-archive-btn:hover:not(:disabled) {
-					background-color: #4a2a2e;
-				}
-				.ncr-form button.ncr-btn.ncr-archive-btn.ncr-submit-confirmation {
-					border-color: #b84d4d;
-					background-color: #b84d4d;
-					color: #fff;
-				}
-			}
 			.ncr-steps ol {
 				list-style: none;
 				display: flex;

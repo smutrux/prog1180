@@ -82,6 +82,10 @@ export function ownsStage(roles: readonly string[], stage: NcrStage) {
 	return isAdmin(roles) || (role !== null && roles.includes(role));
 }
 
+/** Workflow stages currently owned by these roles, excluding closed NCRs. */
+export const stagesForRoles = (roles: readonly string[]) =>
+	STAGES.filter((stage) => stage !== "closed" && ownsStage(roles, stage));
+
 /**
  * True when one of these roles may change this section of an NCR at this
  * stage: an Administrator always may; anyone else only while the NCR is with
