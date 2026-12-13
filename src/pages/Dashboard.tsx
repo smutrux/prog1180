@@ -5,6 +5,7 @@ import { useAuth, useClerk } from "@clerk/react";
 import clerkSignInAppearance from "../components/clerkSignInAppearance";
 import { useCurrentUser } from "../components/currentUser";
 import Ncrs from "../components/ncrList";
+import { isAdmin } from "../components/ncrForm/formPermissions";
 
 /** The dashboard: a role-specific view of NCRs needing attention. */
 const Dashboard = () => {
@@ -63,6 +64,8 @@ const Dashboard = () => {
 					<Ncrs
 						roleOnly
 						showWithDept={false}
+						allTimeDefault={isAdmin(me.roles)}
+						openOnly={isAdmin(me.roles)}
 						label="NCRs needing your attention"
 						onCountChange={reportCountChanged}
 					/>
