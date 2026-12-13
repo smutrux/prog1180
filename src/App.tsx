@@ -52,7 +52,7 @@ const WaitingNcrToast = () => {
                         && stage !== "closed"
                         && ownsStage(currentUser.roles, stage);
                 }).length;
-                notifySuccess(`${count} NCR's Waiting for you`);
+                notifySuccess(`${count} NCR${count !== 1 ? "s" : ""} waiting for you`);
             })
             .catch((error: unknown) => {
                 notifyError(
