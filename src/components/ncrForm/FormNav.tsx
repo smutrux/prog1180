@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import type { KeyboardEvent, PointerEvent, Ref } from "react";
+import type { CSSProperties, KeyboardEvent, PointerEvent, Ref } from "react";
 
 export interface FormNavProps {
 	sections: readonly { id: string; title: string }[];
@@ -19,6 +19,84 @@ function dockShape(stepDistance: number) {
 		scale: Math.max(1, 1.5 - 0.37 * stepDistance),
 		lift: Math.max(0, 0.25 - 0.15 * stepDistance),
 	};
+}
+
+/**
+ * The department block each section belongs to (#121), in form order, with its colour.
+ * The colours are deep, clearly different hues, so each block is easy to tell apart and
+ * none of them looks washed out next to the app's navy.
+ */
+const GROUPS: {
+	id: string;
+	label: string;
+	/** The name shown in the colour key, when shorter than the label. */
+	short?: string;
+	color: string;
+	sections: string[];
+}[] = [
+	{
+		id: "quality",
+		label: "Quality",
+		color: "#1d4ed8",
+		sections: ["process", "item", "defect", "evidence", "inspector"],
+	},
+	{
+		id: "engineering",
+		label: "Engineering",
+		color: "#6d28d9",
+		sections: ["engineering"],
+	},
+	{
+		id: "operations",
+		label: "Operations",
+		color: "#047857",
+		sections: ["operations"],
+	},
+	{
+		id: "procurement",
+		label: "Procurement",
+		color: "#c2410c",
+		sections: ["procurement"],
+	},
+	{
+		id: "final",
+		label: "Quality final review",
+		short: "Final Review",
+		color: "#be123c",
+		sections: ["qualityFinalReview"],
+	},
+	{
+		id: "review",
+		label: "Review and submit",
+		short: "Submit",
+		color: "#475569",
+		sections: ["review"],
+	},
+];
+
+/** Consecutive sections split into their department blocks, keeping each section's index. */
+function groupSections(sections: readonly { id: string; title: string }[]) {
+	const blocks: {
+		label: string;
+		short: string;
+		color: string;
+		items: { s: { id: string; title: string }; i: number }[];
+	}[] = [];
+	sections.forEach((s, i) => {
+		const g =
+			GROUPS.find((g) => g.sections.includes(s.id)) ??
+			GROUPS[GROUPS.length - 1];
+		const last = blocks[blocks.length - 1];
+		if (last && last.label === g.label) last.items.push({ s, i });
+		else
+			blocks.push({
+				label: g.label,
+				short: g.short ?? g.label,
+				color: g.color,
+				items: [{ s, i }],
+			});
+	});
+	return blocks;
 }
 
 export default function FormNav({
@@ -109,28 +187,46 @@ export default function FormNav({
 					onPointerLeave={onPointerLeave}
 					onKeyDown={onKeyDown}
 				>
-					{sections.map((s, i) => (
-						<li key={s.id}>
-							<button
-								type="button"
-								className="dock-item"
-								aria-label={`${i + 1}. ${s.title}`}
-								aria-current={i === step ? "step" : undefined}
-								onClick={() => onSelect(i)}
-								onFocus={() => setFocused(i)}
-								onBlur={() => setFocused(null)}
-							>
-								<span
-									className="dock-bar"
-									ref={(el) => {
-										bars.current[i] = el;
-									}}
-								/>
-							</button>
+					{groupSections(sections).map((g) => (
+						<li
+							key={g.label}
+							className="dock-group"
+							style={{ "--group": g.color } as CSSProperties}
+						>
+							<ol role="list" aria-label={g.label} className="dock-group-list">
+								{g.items.map(({ s, i }) => (
+									<li key={s.id}>
+										<button
+											type="button"
+											className="dock-item"
+											aria-label={`${i + 1}. ${s.title}`}
+											aria-current={i === step ? "step" : undefined}
+											onClick={() => onSelect(i)}
+											onFocus={() => setFocused(i)}
+											onBlur={() => setFocused(null)}
+										>
+											<span
+												className="dock-bar"
+												ref={(el) => {
+													bars.current[i] = el;
+												}}
+											/>
+										</button>
+									</li>
+								))}
+							</ol>
 						</li>
 					))}
 				</ol>
 			</nav>
+			{/* A colour key under the bar shows which department each block belongs to (#121). */}
+			<ul className="dock-legend" aria-hidden="true">
+				{groupSections(sections).map((g) => (
+					<li key={g.label} style={{ "--group": g.color } as CSSProperties}>
+						{g.short}
+					</li>
+				))}
+			</ul>
 			<h2 ref={headingRef} tabIndex={-1} className="dock-title">
 				{shownTitle}
 			</h2>
@@ -141,8 +237,7 @@ export default function FormNav({
 					--dock-bar-width: 10px;
 					/* Each bar's click area is this wide and the full height of the track. */
 					--dock-target: 44px;
-					--dock-inactive: color-mix(in srgb, var(--text) 65%, var(--bg));
-					--dock-active: var(--accent);
+					--dock-group-gap: 22px;
 					--dock-settle-speed: 220ms;
 					--dock-settle-curve: cubic-bezier(0.22, 1, 0.36, 1);
 					display: flex;
@@ -152,17 +247,73 @@ export default function FormNav({
 					margin: 0;
 				}
 
+				/* Each block's colour. On a dark background it is lightened, so it stays easy to see. */
+				.dock-group,
+				.dock-legend li {
+					--tone: var(--group);
+				}
+
+				@media (prefers-color-scheme: dark) {
+					.dock-group,
+					.dock-legend li {
+						--tone: color-mix(in srgb, var(--group) 55%, white);
+					}
+				}
+
 				.dock-track {
 					display: flex;
-					height: 76px;
-					/* Pulls the first bar flush with the title's left edge. */
-					margin: 0 0 0 calc((var(--dock-target) - var(--dock-bar-width)) / -2);
+					flex-wrap: wrap;
+					gap: var(--dock-group-gap);
+					margin: 0;
 					padding: 0;
 					list-style: none;
 					user-select: none;
 				}
 
-				.dock-track li {
+				/* One group per department: its bars in its colour, with a wider gap between groups. */
+				.dock-group {
+					display: flex;
+					flex-direction: column;
+					align-items: stretch;
+				}
+
+				/* The colour key: a dot in each department's colour, then its name. */
+				.dock-legend {
+					display: flex;
+					flex-wrap: wrap;
+					gap: 4px 14px;
+					margin: 8px 0 0;
+					padding: 0;
+					list-style: none;
+					font-size: 0.8rem;
+					color: var(--text);
+				}
+
+				.dock-legend li {
+					display: flex;
+					align-items: center;
+					gap: 6px;
+					white-space: nowrap;
+				}
+
+				.dock-legend li::before {
+					content: "";
+					width: 10px;
+					height: 10px;
+					border-radius: 50%;
+					background-color: var(--tone);
+				}
+
+				.dock-group-list {
+					display: flex;
+					justify-content: center;
+					height: 64px;
+					margin: 0;
+					padding: 0;
+					list-style: none;
+				}
+
+				.dock-group-list li {
 					display: flex;
 					flex: 0 0 var(--dock-target);
 				}
@@ -188,7 +339,7 @@ export default function FormNav({
 					display: block;
 					width: var(--dock-bar-width);
 					height: var(--dock-bar-height);
-					background-color: var(--dock-inactive);
+					background-color: color-mix(in srgb, var(--tone) 80%, var(--bg));
 					border-radius: 999px;
 					transform: translateY(0);
 					transition:
@@ -204,10 +355,14 @@ export default function FormNav({
 				}
 
 				.dock-item[aria-current="step"] .dock-bar {
-					background-color: var(--dock-active);
+					background-color: var(--tone);
+					box-shadow: 0 0 0 3px
+						color-mix(in srgb, var(--tone) 30%, transparent);
 				}
 
-				.dock-track:not(.is-hovering) .dock-item[aria-current="step"] .dock-bar {
+				.dock-track:not(.is-hovering)
+					.dock-item[aria-current="step"]
+					.dock-bar {
 					height: calc(var(--dock-bar-height) * 1.5);
 					transform: translateY(0);
 				}
@@ -230,11 +385,16 @@ export default function FormNav({
 				/* Narrow screens: shrink the click areas so all the bars fit. */
 				@media (max-width: 520px) {
 					.ncr-dock {
-						--dock-target: 32px;
+						--dock-target: 28px;
+						--dock-group-gap: 14px;
 					}
 				}
 
 				@media (forced-colors: active) {
+					.dock-group {
+						border-color: ButtonText;
+					}
+
 					.dock-bar {
 						forced-color-adjust: none;
 						background-color: ButtonText;
