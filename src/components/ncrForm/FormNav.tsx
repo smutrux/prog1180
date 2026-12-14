@@ -23,13 +23,13 @@ function dockShape(stepDistance: number) {
 
 /**
  * The department block each section belongs to (#121), in form order, with its colour.
- * The colours are evenly spaced around the colour wheel at the same lightness, so they
- * sit together and each block stays easy to tell apart, on light and dark backgrounds.
+ * The colours are deep, clearly different hues, so each block is easy to tell apart and
+ * none of them looks washed out next to the app's navy.
  */
 const GROUPS: {
 	id: string;
 	label: string;
-	/** The name shown above the block, when shorter than the label. */
+	/** The name shown in the colour key, when shorter than the label. */
 	short?: string;
 	color: string;
 	sections: string[];
@@ -37,39 +37,39 @@ const GROUPS: {
 	{
 		id: "quality",
 		label: "Quality",
-		color: "#5b8def",
+		color: "#1d4ed8",
 		sections: ["process", "item", "defect", "evidence", "inspector"],
 	},
 	{
 		id: "engineering",
 		label: "Engineering",
-		color: "#a27bf0",
+		color: "#6d28d9",
 		sections: ["engineering"],
 	},
 	{
 		id: "operations",
 		label: "Operations",
-		color: "#2fb39a",
+		color: "#047857",
 		sections: ["operations"],
 	},
 	{
 		id: "procurement",
 		label: "Procurement",
-		color: "#f0a03c",
+		color: "#c2410c",
 		sections: ["procurement"],
 	},
 	{
 		id: "final",
 		label: "Quality final review",
 		short: "Final Review",
-		color: "#e8698a",
+		color: "#be123c",
 		sections: ["qualityFinalReview"],
 	},
 	{
 		id: "review",
 		label: "Review and submit",
 		short: "Submit",
-		color: "#8a9bb0",
+		color: "#475569",
 		sections: ["review"],
 	},
 ];
@@ -190,12 +190,9 @@ export default function FormNav({
 					{groupSections(sections).map((g) => (
 						<li
 							key={g.label}
-							className={`dock-group${g.items.some(({ i }) => i === step) ? " is-current" : ""}`}
+							className="dock-group"
 							style={{ "--group": g.color } as CSSProperties}
 						>
-							<span className="dock-group-label" aria-hidden="true">
-								{g.short}
-							</span>
 							<ol role="list" aria-label={g.label} className="dock-group-list">
 								{g.items.map(({ s, i }) => (
 									<li key={s.id}>
@@ -222,6 +219,14 @@ export default function FormNav({
 					))}
 				</ol>
 			</nav>
+			{/* A colour key under the bar shows which department each block belongs to (#121). */}
+			<ul className="dock-legend" aria-hidden="true">
+				{groupSections(sections).map((g) => (
+					<li key={g.label} style={{ "--group": g.color } as CSSProperties}>
+						{g.short}
+					</li>
+				))}
+			</ul>
 			<h2 ref={headingRef} tabIndex={-1} className="dock-title">
 				{shownTitle}
 			</h2>
@@ -232,7 +237,7 @@ export default function FormNav({
 					--dock-bar-width: 10px;
 					/* Each bar's click area is this wide and the full height of the track. */
 					--dock-target: 44px;
-					--dock-group-gap: 10px;
+					--dock-group-gap: 22px;
 					--dock-settle-speed: 220ms;
 					--dock-settle-curve: cubic-bezier(0.22, 1, 0.36, 1);
 					display: flex;
@@ -240,6 +245,19 @@ export default function FormNav({
 					align-items: flex-start;
 					max-width: 100%;
 					margin: 0;
+				}
+
+				/* Each block's colour. On a dark background it is lightened, so it stays easy to see. */
+				.dock-group,
+				.dock-legend li {
+					--tone: var(--group);
+				}
+
+				@media (prefers-color-scheme: dark) {
+					.dock-group,
+					.dock-legend li {
+						--tone: color-mix(in srgb, var(--group) 55%, white);
+					}
 				}
 
 				.dock-track {
@@ -252,45 +270,44 @@ export default function FormNav({
 					user-select: none;
 				}
 
-				/* One block per department, tinted with its colour. */
+				/* One group per department: its bars in its colour, with a wider gap between groups. */
 				.dock-group {
 					display: flex;
 					flex-direction: column;
 					align-items: stretch;
-					padding: 6px 8px 6px;
-					background-color: color-mix(in srgb, var(--group) 14%, transparent);
-					border: 1px solid color-mix(in srgb, var(--group) 40%, transparent);
-					border-radius: 0.75rem;
 				}
 
-				/* The block the open section is in stands out. */
-				.dock-group.is-current {
-					background-color: color-mix(in srgb, var(--group) 24%, transparent);
-					border: 2px solid var(--group);
-				}
-
-				/* The department name, written above its bars. */
-				.dock-group-label {
+				/* The colour key: a dot in each department's colour, then its name. */
+				.dock-legend {
+					display: flex;
+					flex-wrap: wrap;
+					gap: 4px 14px;
+					margin: 8px 0 0;
+					padding: 0;
+					list-style: none;
 					font-size: 0.8rem;
-					font-weight: 600;
-					line-height: 1.2;
-					text-align: center;
-					white-space: nowrap;
-					color: color-mix(
-						in srgb,
-						var(--group) 55%,
-						var(--text-h, var(--text))
-					);
+					color: var(--text);
 				}
 
-				.dock-group.is-current .dock-group-label {
-					font-weight: 800;
+				.dock-legend li {
+					display: flex;
+					align-items: center;
+					gap: 6px;
+					white-space: nowrap;
+				}
+
+				.dock-legend li::before {
+					content: "";
+					width: 10px;
+					height: 10px;
+					border-radius: 50%;
+					background-color: var(--tone);
 				}
 
 				.dock-group-list {
 					display: flex;
 					justify-content: center;
-					height: 80px;
+					height: 64px;
 					margin: 0;
 					padding: 0;
 					list-style: none;
@@ -322,7 +339,7 @@ export default function FormNav({
 					display: block;
 					width: var(--dock-bar-width);
 					height: var(--dock-bar-height);
-					background-color: color-mix(in srgb, var(--group) 55%, var(--bg));
+					background-color: color-mix(in srgb, var(--tone) 80%, var(--bg));
 					border-radius: 999px;
 					transform: translateY(0);
 					transition:
@@ -338,9 +355,9 @@ export default function FormNav({
 				}
 
 				.dock-item[aria-current="step"] .dock-bar {
-					background-color: var(--group);
+					background-color: var(--tone);
 					box-shadow: 0 0 0 3px
-						color-mix(in srgb, var(--group) 30%, transparent);
+						color-mix(in srgb, var(--tone) 30%, transparent);
 				}
 
 				.dock-track:not(.is-hovering)
@@ -368,8 +385,8 @@ export default function FormNav({
 				/* Narrow screens: shrink the click areas so all the bars fit. */
 				@media (max-width: 520px) {
 					.ncr-dock {
-						--dock-target: 32px;
-						--dock-group-gap: 6px;
+						--dock-target: 28px;
+						--dock-group-gap: 14px;
 					}
 				}
 
